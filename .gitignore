@@ -11,3 +11,5 @@ ios/*.xcodeproj/
 ios/Dialer/Info.plist
 ios-reference/
 ios/out/
+ios-out/
+*.ipa

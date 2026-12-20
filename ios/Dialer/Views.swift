@@ -7,13 +7,96 @@ struct DialerApp: App {
 
     var body: some Scene {
         WindowGroup {
-            ContentView().environmentObject(model)
+            MainView().environmentObject(model)
         }
     }
 }
 
-struct ContentView: View {
+enum Tab: Hashable { case calls, contacts, keypad, messages }
+
+struct MainView: View {
     @EnvironmentObject var m: AppModel
+    @State private var tab: Tab = .keypad
+    @State private var showSettings = false
+
+    var body: some View {
+        TabView(selection: $tab) {
+            CallsTab(showSettings: $showSettings)
+                .tabItem { Label("Calls", systemImage: "clock.fill") }
+                .tag(Tab.calls)
+            KeypadView(showSettings: $showSettings)
+                .tabItem { Label("Keypad", systemImage: "circle.grid.3x3.fill") }
+                .tag(Tab.keypad)
+        }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if m.inCall && m.callMinimized {
+                Button { m.callMinimized = false } label: {
+                    HStack {
+                        Image(systemName: "phone.fill")
+                        Text("Touch to return to call")
+                        Spacer()
+                        TimelineView(.periodic(from: .now, by: 1)) { ctx in
+                            Text(m.callStatusText(at: ctx.date)).monospacedDigit()
+                        }
+                    }
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 16).padding(.vertical, 10)
+                    .background(Color.green)
+                }
+            } else if m.paired && !m.connected {
+                Text(m.status)
+                    .font(.footnote)
+                    .frame(maxWidth: .infinity)
+                    .padding(6)
+                    .background(Color.orange.opacity(0.9))
+                    .foregroundStyle(.white)
+            }
+        }
+        .overlay(alignment: .top) {
+            if let t = m.toast {
+                Text(t)
+                    .font(.subheadline)
+                    .padding(.horizontal, 16).padding(.vertical, 10)
+                    .background(.thinMaterial, in: Capsule())
+                    .padding(.top, 8)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+            }
+        }
+        .animation(.easeInOut(duration: 0.2), value: m.toast)
+        .fullScreenCover(isPresented: Binding(get: { m.showCallScreen }, set: { if !$0 { m.callMinimized = true } })) {
+            CallScreen().environmentObject(m)
+        }
+        .sheet(isPresented: $showSettings) {
+            SettingsView().environmentObject(m)
+        }
+        .alert("Pairing code", isPresented: Binding(get: { m.pairCode != nil }, set: { _ in })) {
+            Button("Codes match") { m.confirmPair(true) }
+            Button("Cancel", role: .cancel) { m.confirmPair(false) }
+        } message: {
+            Text("Does the SIM phone show \(m.pairCode ?? "")?\nConfirm on both phones.")
+        }
+        .onAppear { if !m.paired { showSettings = true } }
+    }
+}
+
+/// Gear button that opens Settings, for each tab's toolbar.
+struct SettingsButton: View {
+    @Binding var show: Bool
+    @EnvironmentObject var m: AppModel
+
+    var body: some View {
+        Button { show = true } label: {
+            Image(systemName: m.connected ? "gearshape" : "exclamationmark.triangle")
+                .foregroundStyle(m.connected ? Color.accentColor : Color.orange)
+        }
+        .accessibilityLabel("Settings")
+    }
+}
+
+struct SettingsView: View {
+    @EnvironmentObject var m: AppModel
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NavigationStack {
@@ -35,7 +118,18 @@ struct ContentView: View {
                         ForEach(m.signal) { s in
                             LabeledContent(simName(s), value: bars(s.bars))
                         }
-                        LabeledContent("Call", value: m.callText)
+                        LabeledContent("Call control", value: m.companion ? "On" : "Off")
+                    }
+                }
+
+                if m.simLabels.count > 1 {
+                    Section("Call and text with") {
+                        Picker("SIM", selection: $m.selectedSim) {
+                            Text("SIM phone's default").tag(-1)
+                            ForEach(m.simLabels.indices, id: \.self) { i in Text(m.simName(i)).tag(i) }
+                        }
+                        .pickerStyle(.inline)
+                        .labelsHidden()
                     }
                 }
 
@@ -51,7 +145,7 @@ struct ContentView: View {
                     NavigationLink("Log") { LogView() }
                 } footer: {
                     Text(m.paired
-                         ? "Keep Dialer running on the SIM phone and Bluetooth on here. Calls and texts come in later versions."
+                         ? "Keep Dialer running on the SIM phone and Bluetooth on here. You talk through earbuds connected to the SIM phone. For keypad tones, mute and hold, turn on \"Enable call control\" on the SIM phone."
                          : "On the SIM phone open Dialer and tap Pair. Then tap Pair with SIM phone here. iOS asks to pair over Bluetooth first, then both phones show the same 6-digit code.")
                 }
 
@@ -60,13 +154,9 @@ struct ContentView: View {
                     Text(AppModel.version).frame(maxWidth: .infinity)
                 }
             }
-            .navigationTitle("Dialer")
-            .alert("Pairing code", isPresented: Binding(get: { m.pairCode != nil }, set: { _ in })) {
-                Button("Codes match") { m.confirmPair(true) }
-                Button("Cancel", role: .cancel) { m.confirmPair(false) }
-            } message: {
-                Text("Does the SIM phone show \(m.pairCode ?? "")?\nConfirm on both phones.")
-            }
+            .navigationTitle("Settings")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { Button("Done") { dismiss() } }
         }
     }
 
