@@ -22,20 +22,27 @@ Android-only version can go there; iPhone work happens on `main`.
 ### Phase 0: Prep ✅ partly done
 - [x] Save Android 2.4.4 (`android-2.4.4` branch, `v2.4.4` tag and release).
 - [x] Write this plan.
-- [ ] Get access to a **Mac with Xcode** (needed from Phase 2; Windows can't build iPhone apps).
-- [ ] An iPhone to test on, and an **Apple ID**. The free account runs the app on your own iPhone for 7 days at a time; the **Apple Developer Program ($99/year)** is needed for TestFlight and the App Store.
+- [ ] An iPhone to test on, and a free **Apple ID**.
+- No Mac: Swift is written here on Windows, **GitHub Actions** builds it on Apple's cloud Macs, and **Sideloadly** (Windows)
+      installs it on the iPhone with the free Apple ID (reinstall every 7 days). The **Apple Developer Program ($99/year)**
+      is only needed later for TestFlight and the App Store; GitHub Actions can upload there too. A rented cloud Mac is the backup
+      if a bug needs Xcode's debugger.
 
-### Phase 1: BLE on the Android SIM phone (Windows only, no Mac needed)
-Android version 2.5.0. Nothing changes for the Samsung.
-- Refactor `SecureChannel` to work on any input/output stream, not only a `BluetoothSocket`.
-- Host: open a BLE L2CAP server (`listenUsingL2capChannel`) next to the existing RFCOMM server.
-- Host: advertise a Dialer BLE service; a GATT characteristic returns the L2CAP PSM.
-- New permission: `BLUETOOTH_ADVERTISE`.
-- Write `docs/PROTOCOL.md`: frames, handshake, every command and event, so the iPhone app has a spec.
-- Test: the Samsung keeps working as before; BLE checked with nRF Connect.
+### Phase 1: BLE on the Android SIM phone (Windows only, no Mac needed) ✅ built, not yet tested on the phone
+Version **iPhone Dialer 0.1** (Android build 18, installed on the Redmi). Nothing changes for the Samsung.
+Version naming: the Android-only app stays **Dialer 2.4.4** (branch `android-2.4.4`); everything for the iPhone is **iPhone Dialer 0.x**.
+- [x] `BleHost.kt`: secure BLE L2CAP server (`listenUsingL2capChannel`) next to the RFCOMM server; L2CAP sockets are
+      `BluetoothSocket`s, so `SecureChannel` needed no rewrite.
+- [x] Advertises the Dialer BLE service; Apple's standard PSM characteristic returns the L2CAP PSM (encrypted read → iOS pairing prompt).
+- [x] BLE links skip the address check (iOS addresses rotate); the paired key still has to match.
+- [x] New permission: `BLUETOOTH_ADVERTISE` (same "Nearby devices" group as before).
+- [x] `docs/PROTOCOL.md`: transports, frames, handshake, every command and event.
+- [ ] Test on the Redmi: Samsung still connects; "BLE: visible to iPhone" in the log; nRF Connect on any phone sees the service.
 
-### Phase 2: iPhone app skeleton and pairing (Mac)
-- Xcode project in `ios/` (iOS 17+).
+### Phase 2: iPhone app skeleton and pairing (built by GitHub Actions) 🚧 iPhone Dialer 0.1
+Code in `ios/` (written, not yet compiled). `.github/workflows/ios.yml` builds an unsigned `iPhoneDialer-0.1.ipa` (download from the Actions run, install with Sideloadly).
+- Xcode project in `ios/` (iOS 17+), generated with XcodeGen in CI; GitHub Actions workflow that outputs an unsigned `.ipa`.
+- In-app log screen (no Xcode debugger in this setup).
 - CoreBluetooth: scan for the Dialer service, read the PSM, open the L2CAP channel.
 - Port `SecureChannel`/`Crypto`: framing, ECDH pairing with the 6-digit code, HMAC session, ping.
 - Screen: connection status, SIM phone battery and signal.
@@ -62,8 +69,16 @@ Android version 2.5.0. Nothing changes for the Samsung.
 - TestFlight build, then App Store submission (or keep it on TestFlight if review refuses CallKit).
 - README: iPhone setup.
 
+## Design reference
+Apple's iPhone User Guide pictures are saved locally in `ios-reference/` (git-ignored, Apple's copyright):
+Calls tab (favourites as big photo tiles, Recents list with a call button, bottom bar Calls / Contacts / Keypad + Search)
+and the in-call screen (name and timer at top left, round glass buttons Speaker / FaceTime / Mute, More / End (red) / Keypad).
+Incoming calls use CallKit, which draws the system's own incoming call screen.
+
 ## Risks
 - **iOS background limits**: the link may drop when iOS suspends the app. CoreBluetooth background mode and state restoration help, but it won't be as solid as Android's foreground service.
 - **App Store review** of CallKit for calls that aren't on the iPhone.
-- **Cost and hardware**: Mac and $99/year developer account.
+- **No debugger**: without a Mac, bugs are found through the in-app log and screenshots.
+- **Call control (Phase 3)**: "Enable call control" links the controller's Bluetooth address as a companion watch; an iPhone's BLE address rotates, so this may need a different approach.
+- **Cost**: $99/year developer account, only for public release.
 - **Sideloading** isn't an option in Pakistan; public users can only get it through the App Store or TestFlight.

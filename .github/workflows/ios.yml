@@ -1,0 +1,45 @@
+name: iPhone build
+
+on:
+  push:
+    paths:
+      - "ios/**"
+      - ".github/workflows/ios.yml"
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        working-directory: ios
+        run: xcodegen generate
+
+      - name: Build (unsigned)
+        working-directory: ios
+        run: |
+          xcodebuild -project Dialer.xcodeproj -target Dialer -configuration Release -sdk iphoneos \
+            SYMROOT="$PWD/build" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            -quiet build
+
+      - name: Package .ipa
+        working-directory: ios
+        run: |
+          VERSION=$(grep 'MARKETING_VERSION' project.yml | head -1 | sed 's/.*"\(.*\)"/\1/')
+          mkdir -p out/Payload
+          cp -R build/Release-iphoneos/Dialer.app out/Payload/
+          cd out && zip -qry "iPhoneDialer-$VERSION.ipa" Payload
+          echo "IPA=ios/out/iPhoneDialer-$VERSION.ipa" >> "$GITHUB_ENV"
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: iPhoneDialer-${{ env.VERSION }}
+          path: ${{ env.IPA }}
+          retention-days: 30

@@ -6,3 +6,8 @@ keystore/
 *.apk
 .kotlin/
 CLAUDE.md
+ios/build/
+ios/*.xcodeproj/
+ios/Dialer/Info.plist
+ios-reference/
+ios/out/
