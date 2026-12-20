@@ -1,6 +1,7 @@
 import Foundation
 import CallKit
 import UserNotifications
+import UIKit
 
 /// Shows calls ringing on the SIM phone with the iPhone's own incoming-call screen (CallKit),
 /// so they ring and can be answered even when the iPhone is locked. The voice stays on the SIM phone.
@@ -104,14 +105,28 @@ final class CallManager: NSObject, CXProviderDelegate {
     }
 }
 
-/// Local notifications (missed calls now; texts in a later version).
+/// Local notifications: missed calls, texts (Reply / Copy code / Mark as read), SIM phone battery.
 enum Notifier {
-    private static let delegate = ForegroundDelegate()
+    private static let delegate = NotificationDelegate()
+    fileprivate static weak var model: AppModel?
 
-    static func setUp() {
+    static func setUp(model: AppModel) {
+        self.model = model
         let c = UNUserNotificationCenter.current()
         c.delegate = delegate
+        let reply = UNTextInputNotificationAction(identifier: "reply", title: "Reply", options: [],
+                                                  textInputButtonTitle: "Send", textInputPlaceholder: "Message")
+        let read = UNNotificationAction(identifier: "read", title: "Mark as Read", options: [])
+        let copy = UNNotificationAction(identifier: "copy", title: "Copy code", options: [])
+        c.setNotificationCategories([
+            UNNotificationCategory(identifier: "text", actions: [reply, read], intentIdentifiers: [], options: []),
+            UNNotificationCategory(identifier: "otp", actions: [copy, reply, read], intentIdentifiers: [], options: []),
+        ])
         c.requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in }
+    }
+
+    private static func post(_ content: UNMutableNotificationContent, id: String = UUID().uuidString) {
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: id, content: content, trigger: nil))
     }
 
     static func missedCall(name: String, number: String?) {
@@ -120,15 +135,76 @@ enum Notifier {
         content.body = name == (number ?? "") || number == nil ? name : "\(name) · \(number!)"
         content.sound = .default
         content.threadIdentifier = "missed"
-        UNUserNotificationCenter.current().add(
-            UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil))
+        if let number { content.userInfo = ["number": number] }
+        post(content)
     }
 
-    /// Shows banners while the app is open too.
-    private final class ForegroundDelegate: NSObject, UNUserNotificationCenterDelegate {
+    static func text(name: String, number: String, body: String, thread: String) {
+        let content = UNMutableNotificationContent()
+        content.title = name
+        content.body = body
+        content.sound = .default
+        content.threadIdentifier = "sms-" + thread
+        var info: [String: Any] = ["number": number, "thread": thread]
+        if let code = Otp.find(body) {
+            content.categoryIdentifier = "otp"
+            content.subtitle = "Code \(code)"
+            info["code"] = code
+        } else {
+            content.categoryIdentifier = "text"
+        }
+        content.userInfo = info
+        post(content, id: "sms-\(thread)-\(UUID().uuidString)")
+    }
+
+    static func lowBattery(_ level: Int) {
+        let content = UNMutableNotificationContent()
+        content.title = "SIM phone battery low"
+        content.body = "The SIM phone is at \(level)%. Charge it so calls and texts keep coming through."
+        content.sound = .default
+        post(content, id: "battery")
+    }
+
+    /// Removes delivered notifications of a conversation once it's read.
+    static func clearTexts(thread: String) {
+        let c = UNUserNotificationCenter.current()
+        c.getDeliveredNotifications { list in
+            let ids = list.map(\.request).filter { $0.content.threadIdentifier == "sms-" + thread }.map(\.identifier)
+            c.removeDeliveredNotifications(withIdentifiers: ids)
+        }
+    }
+
+    private final class NotificationDelegate: NSObject, UNUserNotificationCenterDelegate {
+        /// Shows banners while the app is open too (not for the conversation on screen).
         func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
                                     withCompletionHandler done: @escaping (UNNotificationPresentationOptions) -> Void) {
             done([.banner, .list, .sound])
+        }
+
+        func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+                                    withCompletionHandler done: @escaping () -> Void) {
+            let info = response.notification.request.content.userInfo
+            let number = info["number"] as? String
+            let thread = info["thread"] as? String
+            DispatchQueue.main.async {
+                defer { done() }
+                guard let m = Notifier.model else { return }
+                switch response.actionIdentifier {
+                case "reply":
+                    if let r = response as? UNTextInputNotificationResponse, let number {
+                        m.sendText(to: number, body: r.userText)
+                        if let thread { m.markRead(thread) }
+                    }
+                case "read":
+                    if let thread { m.markRead(thread) }
+                case "copy":
+                    if let code = info["code"] as? String { UIPasteboard.general.string = code }
+                case UNNotificationDefaultActionIdentifier:
+                    if let number, thread != nil { m.requestedThread = number }
+                default:
+                    break
+                }
+            }
         }
     }
 }

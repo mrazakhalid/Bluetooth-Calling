@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// Calls tab: the SIM phone's recent calls (favourites and iPhone contact names come in a later version).
 struct CallsTab: View {
@@ -13,12 +14,29 @@ struct CallsTab: View {
     var body: some View {
         NavigationStack {
             List {
+                if !m.favorites.isEmpty && !missedOnly {
+                    Section {
+                        FavoritesRow()
+                            .listRowInsets(EdgeInsets())
+                            .listRowSeparator(.hidden)
+                    }
+                    Text("Recents").font(.title2.weight(.bold)).listRowSeparator(.hidden)
+                }
                 if rows.isEmpty {
                     Text(m.connected ? "No recent calls" : "Recent calls appear when the SIM phone is connected")
                         .foregroundStyle(.secondary)
                 }
                 ForEach(rows) { e in
                     RecentRow(entry: e)
+                        .swipeActions(edge: .leading) {
+                            Button { m.requestedThread = e.number } label: { Label("Message", systemImage: "message.fill") }
+                                .tint(.blue)
+                        }
+                        .contextMenu {
+                            Button("Call", systemImage: "phone") { m.dial(e.number) }
+                            Button("Message", systemImage: "message") { m.requestedThread = e.number }
+                            Button("Copy number", systemImage: "doc.on.doc") { UIPasteboard.general.string = e.number }
+                        }
                 }
             }
             .listStyle(.plain)
@@ -72,7 +90,7 @@ struct RecentRow: View {
     }
 
     private var title: String {
-        entry.name.isEmpty ? m.displayName(entry.number) : entry.name
+        m.contactName(entry.number) ?? (entry.name.isEmpty ? m.displayName(entry.number) : entry.name)
     }
 
     private var icon: String {

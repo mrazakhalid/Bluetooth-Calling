@@ -18,16 +18,34 @@ struct MainView: View {
     @EnvironmentObject var m: AppModel
     @State private var tab: Tab = .keypad
     @State private var showSettings = false
+    @State private var messagePath: [String] = []
 
     var body: some View {
         TabView(selection: $tab) {
             CallsTab(showSettings: $showSettings)
                 .tabItem { Label("Calls", systemImage: "clock.fill") }
                 .tag(Tab.calls)
+            ContactsTab(showSettings: $showSettings, openThread: { m.requestedThread = $0 })
+                .tabItem { Label("Contacts", systemImage: "person.crop.circle.fill") }
+                .tag(Tab.contacts)
             KeypadView(showSettings: $showSettings)
                 .tabItem { Label("Keypad", systemImage: "circle.grid.3x3.fill") }
                 .tag(Tab.keypad)
+            MessagesTab(showSettings: $showSettings, path: $messagePath)
+                .tabItem { Label("Messages", systemImage: "message.fill") }
+                .badge(m.unreadTotal)
+                .tag(Tab.messages)
         }
+        .onChange(of: m.requestedThread) { _, number in
+            guard let number else { return }
+            m.requestedThread = nil
+            m.pendingNumber = number
+            m.callMinimized = m.inCall
+            showSettings = false
+            tab = .messages
+            messagePath = [threadKey(number)]
+        }
+        .onChange(of: m.addingCall) { _, adding in if adding { tab = .keypad } }
         .safeAreaInset(edge: .top, spacing: 0) {
             if m.inCall && m.callMinimized {
                 Button { m.callMinimized = false } label: {
@@ -141,6 +159,9 @@ struct SettingsView: View {
                             Button("Connect now") { m.reconnect() }
                         }
                         Button("Forget SIM phone", role: .destructive) { m.forget() }
+                    }
+                    if m.paired {
+                        NavigationLink("Auto-reply") { AutoReplyView() }
                     }
                     NavigationLink("Log") { LogView() }
                 } footer: {

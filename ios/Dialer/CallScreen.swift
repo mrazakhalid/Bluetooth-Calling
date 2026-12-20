@@ -6,6 +6,7 @@ struct CallScreen: View {
     @State private var keypad = false
     @State private var tones = ""
     @State private var more = false
+    @State private var replies = false
 
     var body: some View {
         ZStack {
@@ -103,6 +104,20 @@ struct CallScreen: View {
     // MARK: button sets
 
     private var ringingButtons: some View {
+        VStack(spacing: 36) {
+        Button { replies = true } label: {
+            VStack(spacing: 6) {
+                Image(systemName: "message.fill").font(.title3)
+                Text("Message").font(.footnote)
+            }
+            .foregroundStyle(.white)
+        }
+        .frame(maxWidth: .infinity)
+        .confirmationDialog("Reply with a text and decline", isPresented: $replies) {
+            ForEach(["Can't talk now. Call you later.", "I'm on my way.", "In a meeting, will call back.", "What's up?"], id: \.self) { r in
+                Button(r) { m.quickReply(r) }
+            }
+        }
         HStack {
             VStack(spacing: 8) {
                 RoundButton(icon: "phone.down.fill", fill: .red, size: 78) { m.end() }
@@ -115,6 +130,7 @@ struct CallScreen: View {
             }
         }
         .padding(.horizontal, 48)
+        }
     }
 
     private var callButtons: some View {

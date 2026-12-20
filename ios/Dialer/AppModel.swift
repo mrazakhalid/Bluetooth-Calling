@@ -74,6 +74,20 @@ final class AppModel: ObservableObject {
 
     @Published var toast: String?
 
+    // messages
+    @Published var messages: [Msg] = MessageStore.load()
+    var openThread: String?
+    var pendingNumber: String?
+    /// Set to a number to jump to its conversation in the Messages tab.
+    @Published var requestedThread: String?
+
+    // contacts, favourites, auto-reply
+    @Published var people: [Person] = []
+    var nameIndex: [String: String] = [:]
+    @Published var favorites: [Favorite] = AppModel.loadFavorites()
+    @Published var autoReply: [String: Any] = [:]
+    private var lowBatteryWarned = false
+
     /// true after the user taps Pair: the link may start a new pairing.
     var pairingWanted = false
     private(set) var link: HostLink!
@@ -89,7 +103,8 @@ final class AppModel: ObservableObject {
     init() {
         calls = CallManager(model: self)
         link = HostLink(model: self)
-        Notifier.setUp()
+        Notifier.setUp(model: self)
+        loadContacts()
         if paired {
             status = "Connecting…"
             link.start()
@@ -180,6 +195,7 @@ final class AppModel: ObservableObject {
     /// Contact name for a number, if known (iPhone contacts come in a later version; the SIM phone's call log names for now).
     func displayName(_ number: String?) -> String {
         guard let number, !number.isEmpty else { return "Unknown" }
+        if let n = contactName(number) { return n }
         if let n = recents.first(where: { Self.sameNumber($0.number, number) && !$0.name.isEmpty })?.name { return n }
         return number
     }
@@ -194,7 +210,21 @@ final class AppModel: ObservableObject {
 
     func setStatus(_ s: String) { status = s }
 
-    func connectedChanged(_ on: Bool) { connected = on }
+    func connectedChanged(_ on: Bool) {
+        connected = on
+        if on { flushQueuedTexts() }
+    }
+
+    func setAutoReply(on: Bool, text: String, calls: Bool, sms: Bool) {
+        let msg: [String: Any] = ["t": "autoreply", "on": on, "text": text, "calls": calls, "sms": sms, "sim": selectedSim]
+        if command(msg) { show(on ? "Auto-reply on" : "Auto-reply off") }
+    }
+
+    /// "Message" on an incoming call: text the caller and decline.
+    func quickReply(_ text: String) {
+        if let n = callNumber { sendText(to: n, body: text) }
+        end()
+    }
 
     func askPairing(code: String) {
         status = "Check the code on both phones"
@@ -228,6 +258,12 @@ final class AppModel: ObservableObject {
             let b = m["battery"] as? Int ?? -1
             battery = b >= 0 ? b : nil
             charging = m["charging"] as? Bool ?? false
+            if let b = battery, !charging, b <= 15, !lowBatteryWarned {
+                lowBatteryWarned = true
+                Notifier.lowBattery(b)
+            } else if let b = battery, b > 20 || charging {
+                lowBatteryWarned = false
+            }
             signal = (m["sims"] as? [[String: Any]] ?? []).map {
                 SimSignal(slot: $0["slot"] as? Int ?? 0, carrier: $0["carrier"] as? String ?? "", bars: $0["bars"] as? Int ?? 0)
             }
@@ -248,14 +284,14 @@ final class AppModel: ObservableObject {
             let number = m["number"] as? String
             log("Missed call from \(number ?? "unknown number")")
             Notifier.missedCall(name: displayName(number), number: number)
+        case "autoreply_state":
+            autoReply = m
         case "result":
             let msg = m["msg"] as? String ?? ""
             log("SIM phone: \(msg)")
             if !msg.isEmpty { show(msg) }
         default:
-            // Messages and the rest get their screens in later versions.
-            // sms_in is deliberately not acknowledged yet, so the SIM phone keeps those texts.
-            log("Received \(t)")
+            if !handleText(t, m) { log("Received \(t)") }
         }
     }
 
