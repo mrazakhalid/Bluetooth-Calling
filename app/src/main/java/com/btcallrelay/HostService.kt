@@ -44,6 +44,7 @@ class HostService : Service() {
     @Volatile private var running = false
     @Volatile private var server: BluetoothServerSocket? = null
     @Volatile private var channel: SecureChannel? = null
+    private var ble: BleHost? = null
     private val sender = Executors.newSingleThreadExecutor()
     private val watchdog = Executors.newSingleThreadScheduledExecutor()
     private var simHandles: List<PhoneAccountHandle> = emptyList()
@@ -167,6 +168,7 @@ class HostService : Service() {
             instance = this
             loadSims()
             thread(name = "bt-accept") { acceptLoop() }
+            ble = BleHost(this) { handleConnection(it) }.also { it.start() }
             watchdog.scheduleWithFixedDelay({
                 val ch = channel
                 if (ch != null && System.currentTimeMillis() - ch.lastRx > Protocol.DEAD_MS) {
@@ -189,6 +191,7 @@ class HostService : Service() {
         runCatching { unregisterReceiver(apReceiver) }
         runCatching { unregisterReceiver(batteryReceiver) }
         runCatching { server?.close() }
+        ble?.stop()
         channel?.close()
         watchdog.shutdownNow()
         sender.shutdownNow()
@@ -227,9 +230,11 @@ class HostService : Service() {
 
     private fun handleConnection(sock: BluetoothSocket) {
         val addr = sock.remoteDevice.address
-        val name = runCatching { sock.remoteDevice.name }.getOrNull() ?: addr
+        val le = sock.connectionType != BluetoothSocket.TYPE_RFCOMM
+        val name = runCatching { sock.remoteDevice.name }.getOrNull() ?: if (le) "iPhone" else addr
         val known = prefs.peerAddress
-        if (!RelayState.pairingMode && known != null && addr != known) {
+        // BLE (iPhone) addresses rotate, so only classic links are filtered by address; the handshake checks the key.
+        if (!le && !RelayState.pairingMode && known != null && addr != known) {
             RelayState.log("Blocked connection from $name (not the paired controller)")
             runCatching { sock.close() }
             return

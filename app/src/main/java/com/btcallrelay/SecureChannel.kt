@@ -39,6 +39,9 @@ class SecureChannel(private val socket: BluetoothSocket) : Closeable {
 
     val remoteAddress: String get() = socket.remoteDevice.address
 
+    /** BLE L2CAP link (iPhone controller). Its address is random and rotates, so it can't be used as an identity. */
+    val isLe: Boolean get() = socket.connectionType != BluetoothSocket.TYPE_RFCOMM
+
     fun sendRaw(o: JSONObject) {
         val b = o.toString().toByteArray()
         synchronized(output) {
@@ -130,7 +133,8 @@ object Handshake {
         }
 
         if (t(m) != "auth") reject(ch, "unexpected")
-        if (ch.remoteAddress != prefs.peerAddress) reject(ch, "not_paired")
+        // Classic links must also come from the paired address; BLE links rely on the key alone.
+        if (!ch.isLe && ch.remoteAddress != prefs.peerAddress) reject(ch, "not_paired")
         val key = prefs.sharedKey ?: reject(ch, "not_paired")
         val cn = Crypto.unb64(m.getString("nonce"))
         val mac = Crypto.unb64(m.getString("mac"))

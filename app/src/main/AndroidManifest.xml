@@ -17,6 +17,8 @@
     <uses-permission android:name="android.permission.SEND_SMS" />
     <uses-permission android:name="android.permission.RECEIVE_SMS" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <!-- SIM host: BLE link so an iPhone controller can find and connect (iOS can't use classic RFCOMM) -->
+    <uses-permission android:name="android.permission.BLUETOOTH_ADVERTISE" />
     <!-- SIM host: call companion (keypad tones, mute, speaker, Bluetooth, hold) via a Companion Device link -->
     <uses-permission android:name="android.permission.REQUEST_COMPANION_PROFILE_WATCH" />
     <uses-permission android:name="android.permission.MANAGE_ONGOING_CALLS" />
