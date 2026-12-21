@@ -27,6 +27,8 @@ final class HostLink: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     private var pipe: FramePipe?
     private var phase: Phase = .idle
     private var wanted = false
+    /// Finding the service and opening the channel is in progress; don't start it twice.
+    private var opening = false
     private var retry: DispatchWorkItem?
     private var pingTimer: Timer?
 
@@ -35,18 +37,43 @@ final class HostLink: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     private var sendSeq: Int64 = 0
     private var recvSeq: Int64 = 0
     private var lastRx = Date()
+    private var pingSentAt: Date?
 
     private var pendingKey: Data?
     private var hostOk = false
     private var userOk = false
 
     private static let pingEvery: TimeInterval = 15
-    private static let deadAfter: TimeInterval = 45
+    /// No answer to a ping within this time (counted only while the app is awake) = dead link.
+    private static let pongTimeout: TimeInterval = 20
 
     init(model: AppModel) {
         self.model = model
         super.init()
-        central = CBCentralManager(delegate: self, queue: nil)
+        // Restoration ID: if iOS ends the app in the background, it relaunches it for Bluetooth events
+        // (an incoming call or text) and hands back the connection.
+        central = CBCentralManager(delegate: self, queue: nil,
+                                   options: [CBCentralManagerOptionRestoreIdentifierKey: "dialer-central"])
+        NotificationCenter.default.addObserver(self, selector: #selector(appBecameActive),
+                                               name: UIApplication.didBecomeActiveNotification, object: nil)
+    }
+
+    /// Back on screen: check the link at once instead of waiting for the next ping.
+    @objc private func appBecameActive() {
+        if case .session = phase {
+            pingSentAt = nil // a ping from before iOS paused the app proves nothing
+            sendPing()
+        } else {
+            connectIfPossible()
+        }
+    }
+
+    func centralManager(_ c: CBCentralManager, willRestoreState dict: [String: Any]) {
+        guard let p = (dict[CBCentralManagerRestoredStatePeripheralsKey] as? [CBPeripheral])?.first else { return }
+        model.log("Bluetooth restored by iOS (\(p.state == .connected ? "connected" : "not connected"))")
+        peripheral = p
+        p.delegate = self
+        if KeyStore.load() != nil { wanted = true }
     }
 
     private var savedId: UUID? {
@@ -97,7 +124,16 @@ final class HostLink: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
 
     private func connectIfPossible() {
         guard wanted, central.state == .poweredOn else { return }
-        if let p = peripheral, p.state == .connected || p.state == .connecting { return }
+        if let p = peripheral, p.state == .connected {
+            // Bluetooth is up (e.g. restored by iOS) but the link isn't: open it again.
+            if case .idle = phase, channel == nil, !opening {
+                opening = true
+                p.delegate = self
+                p.discoverServices([BleIds.service])
+            }
+            return
+        }
+        if let p = peripheral, p.state == .connecting { return }
         if let id = savedId, let p = central.retrievePeripherals(withIdentifiers: [id]).first {
             model.setStatus("Looking for the SIM phone…")
             connect(p)
@@ -139,6 +175,7 @@ final class HostLink: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     }
 
     func centralManager(_ c: CBCentralManager, didConnect p: CBPeripheral) {
+        opening = true
         model.setStatus("Bluetooth connected, opening the link…")
         p.discoverServices([BleIds.service])
     }
@@ -149,6 +186,7 @@ final class HostLink: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     }
 
     func centralManager(_ c: CBCentralManager, didDisconnectPeripheral p: CBPeripheral, error: Error?) {
+        opening = false
         if case .idle = phase {
             model.log("Bluetooth disconnected")
         } else {
@@ -182,6 +220,7 @@ final class HostLink: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     }
 
     func peripheral(_ p: CBPeripheral, didOpen ch: CBL2CAPChannel?, error: Error?) {
+        opening = false
         guard let ch, error == nil else {
             return linkFailed(p, "Channel failed: \(error?.localizedDescription ?? "unknown")")
         }
@@ -206,7 +245,7 @@ final class HostLink: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     // MARK: protocol
 
     private func resetSession() {
-        hn = Data(); sessionKey = nil; sendSeq = 0; recvSeq = 0
+        hn = Data(); sessionKey = nil; sendSeq = 0; recvSeq = 0; pingSentAt = nil
         pendingKey = nil; hostOk = false; userOk = false
         lastRx = Date()
     }
@@ -217,6 +256,7 @@ final class HostLink: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
 
     private func onFrame(_ m: [String: Any]) {
         lastRx = Date()
+        pingSentAt = nil
         let t = m["t"] as? String ?? ""
         do {
             switch phase {
@@ -306,13 +346,20 @@ final class HostLink: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         model.log("Secure link ready")
         pingTimer?.invalidate()
         pingTimer = Timer.scheduledTimer(withTimeInterval: HostLink.pingEvery, repeats: true) { [weak self] _ in
-            guard let self else { return }
-            if Date().timeIntervalSince(self.lastRx) > HostLink.deadAfter {
-                self.abort(LinkError("The SIM phone stopped answering", retry: true))
-            } else {
-                self.send(["t": "ping"])
-            }
+            self?.sendPing()
         }
+    }
+
+    /// iOS pauses the app in the background, so timers stop and silence there means nothing.
+    /// Only a ping sent while awake and left unanswered counts as a dead link.
+    private func sendPing() {
+        guard case .session = phase else { return }
+        if let sent = pingSentAt, Date().timeIntervalSince(sent) > HostLink.pongTimeout,
+           UIApplication.shared.applicationState == .active {
+            return abort(LinkError("The SIM phone stopped answering", retry: true))
+        }
+        if pingSentAt == nil { pingSentAt = Date() }
+        send(["t": "ping"])
     }
 
     private func reasonText(_ m: [String: Any]) -> String {
@@ -343,6 +390,7 @@ final class HostLink: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     private func drop(_ status: String?) {
         pingTimer?.invalidate()
         pingTimer = nil
+        opening = false
         pipe?.close()
         pipe = nil
         channel = nil

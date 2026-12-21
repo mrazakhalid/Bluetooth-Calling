@@ -76,7 +76,7 @@ struct KeypadView: View {
                 LazyVGrid(columns: Array(repeating: GridItem(.fixed(78), spacing: 26), count: 3), spacing: 16) {
                     ForEach(keypadKeys) { k in
                         KeyButton(digit: k.digit, letters: k.letters, tap: press, longPress: { d in
-                            if d == "0" { number = String(number.dropLast()) + "+" }
+                            if d == "0" && number.count < 40 { number.append("+") }   // long press doesn't also type 0
                         })
                     }
                 }

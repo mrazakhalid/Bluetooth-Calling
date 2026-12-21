@@ -98,6 +98,16 @@ final class FramePipe: NSObject, StreamDelegate {
             if n <= 0 { break }
             inBuf.append(buf, count: n)
         }
+        parseFrames()
+    }
+
+    /// Unit tests feed bytes here directly instead of through a stream.
+    func feedForTesting(_ d: Data) {
+        inBuf.append(d)
+        parseFrames()
+    }
+
+    private func parseFrames() {
         while inBuf.count >= 4 {
             let h = [UInt8](inBuf.prefix(4))
             let len = Int(h[0]) << 24 | Int(h[1]) << 16 | Int(h[2]) << 8 | Int(h[3])

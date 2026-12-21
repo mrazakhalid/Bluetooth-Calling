@@ -19,8 +19,8 @@ android {
         applicationId = "com.btcallrelay"
         minSdk = 31
         targetSdk = 36
-        versionCode = 18
-        versionName = "iPhone Dialer 0.1"
+        versionCode = 19
+        versionName = "iPhone Dialer 0.4"
     }
 
     signingConfigs {

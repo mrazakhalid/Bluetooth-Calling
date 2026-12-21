@@ -94,7 +94,16 @@ struct MainView: View {
         } message: {
             Text("Does the SIM phone show \(m.pairCode ?? "")?\nConfirm on both phones.")
         }
-        .onAppear { if !m.paired { showSettings = true } }
+        .onAppear {
+            if !m.paired { showSettings = true }
+            // Opened by tapping a text notification while the app wasn't running.
+            if let n = m.requestedThread {
+                m.requestedThread = nil
+                m.pendingNumber = n
+                tab = .messages
+                messagePath = [threadKey(n)]
+            }
+        }
     }
 }
 

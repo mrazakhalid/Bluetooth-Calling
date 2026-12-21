@@ -1,0 +1,28 @@
+{
+  "hostPub": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEIr+qptkwVRVFM4O6T9qWr+5a3wsVJco+Jw9/c3dXdhsk/9w/S6l+0+ty57+dZ9rBX3GKOHMM15MWeNxGpyzR4g==",
+  "ctrlPub": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEyrDvvE4O9Md/2NBlp1Hv5LZTuiUjTFMwO1q9vEIT+uBpGdJVrGKMb5kLCA//Fm5Zjss1eVD/SX5ZNLP2ps8trQ==",
+  "ctrlPrivRaw": "ttAERt//Tgdj9rOTFM0YF25vInRbyQbuTSWCv3lYyA4=",
+  "secret": "UftcA36W5d95sqX+hZNLDOdsVgZPsBnjLJQpdeGj4iE=",
+  "pairingKey": "fJrmlgYbGBWQ8WQmE2K7ykaDA8V0TcscOYuIJoT75/8=",
+  "pairingCode": "159 463",
+  "hn": "zU0VWtvBvbl+N7n+uXZuMg==",
+  "cn": "9/aMCdEfH0DRsypuRaabcw==",
+  "authC": "ZMri4++Uv1pmxYfhSWmOAkxxwAqP5dqUEMv+TILvr0Y=",
+  "authH": "xzoiZGE+UMGblTMfZQEjuYXyvYkyt4KiLipK9f/23sI=",
+  "session": "1mhbl2ngnelk4HT+8rP9lmBXGpY6DdE1KlmMP5peGCU=",
+  "frameBody": "{\"t\":\"sms_in\",\"body\":\"Salam! \u06a9\u0648\u0688 1234 \u2713\"}",
+  "frameH7": "DqtuIbf/SFoX7fkJprGhmaeOHX2jdLr6XgY8WauL8rk=",
+  "frameC1": "abKEhIhjQGSSGQhnTZbU9MsAxNpbtJFI22yHwrPimto=",
+  "otp": [
+    {"text": "Your OTP is 482913. Do not share it.", "code": "482913"},
+    {"text": "Use code 7731 to sign in", "code": "7731"},
+    {"text": "G-583920 is your Google verification code.", "code": "583920"},
+    {"text": "Your verification code: 123-456", "code": "123456"},
+    {"text": "Rs 1500 debited. OTP 9087 for txn", "code": "9087"},
+    {"text": "Your PIN 2024 expires in 2025, code 5521", "code": "5521"},
+    {"text": "Meet at 5pm, call 03001234567", "code": null},
+    {"text": "Apka \u06a9\u0648\u0688 4455 hai", "code": "4455"},
+    {"text": "Password reset token 99887766", "code": "99887766"},
+    {"text": "One-time passcode 220011 valid 5 min", "code": "220011"}
+  ]
+}

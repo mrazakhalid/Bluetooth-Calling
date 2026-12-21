@@ -67,7 +67,9 @@ HMAC = HMAC-SHA256. `‖` = byte concatenation. Errors: `{"t":"error","reason":.
 - `N` starts at 1 per direction per connection and must strictly increase; `ascii(N)` is the decimal string.
 - Wrong MAC or non-increasing seq → the receiver drops the connection.
 - `body` is a JSON object with a type field `t` (below).
-- Keepalive: controller sends `ping` every 15 s; either side treats 45 s of silence as dead.
+- Keepalive: controller sends `ping` every 15 s. On RFCOMM either side treats 45 s of silence as dead.
+  On BLE the host never drops a quiet link (iOS pauses the app in the background; Bluetooth reports a real loss),
+  and the iPhone only counts an unanswered ping (20 s) while the app is on screen.
 
 ## 5. Controller → host
 

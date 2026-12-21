@@ -7,8 +7,8 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "0.3"
-    CURRENT_PROJECT_VERSION: "3"
+    MARKETING_VERSION: "0.4"
+    CURRENT_PROJECT_VERSION: "4"
 targets:
   Dialer:
     type: application
@@ -34,3 +34,16 @@ targets:
         CODE_SIGNING_ALLOWED: "NO"
         CODE_SIGNING_REQUIRED: "NO"
         CODE_SIGN_IDENTITY: ""
+    scheme:
+      testTargets: [DialerTests]
+  DialerTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: DialerTests
+    dependencies:
+      - target: Dialer
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: "YES"
+        CODE_SIGNING_ALLOWED: "NO"

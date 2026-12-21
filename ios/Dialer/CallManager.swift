@@ -79,11 +79,14 @@ final class CallManager: NSObject, CXProviderDelegate {
 
     func provider(_ provider: CXProvider, perform action: CXAnswerCallAction) {
         model.answer()
-        if action.callUUID == ringingId {
-            ringingId = nil
-            activeId = action.callUUID
-        }
         action.fulfill()
+        // The voice is on the SIM phone. Ending the iPhone's side of the call right away stops iOS from
+        // taking the audio (and pulling multipoint earbuds over to the iPhone, which would be silent).
+        let id = action.callUUID
+        if ringingId == id { ringingId = nil }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
+            self?.provider.reportCall(with: id, endedAt: nil, reason: .answeredElsewhere)
+        }
     }
 
     func provider(_ provider: CXProvider, perform action: CXEndCallAction) {

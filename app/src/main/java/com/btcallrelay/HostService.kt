@@ -171,7 +171,9 @@ class HostService : Service() {
             ble = BleHost(this) { handleConnection(it) }.also { it.start() }
             watchdog.scheduleWithFixedDelay({
                 val ch = channel
-                if (ch != null && System.currentTimeMillis() - ch.lastRx > Protocol.DEAD_MS) {
+                // iOS pauses the iPhone app in the background, so silence on a BLE link is normal;
+                // Bluetooth itself closes the socket when the iPhone is really gone.
+                if (ch != null && !ch.isLe && System.currentTimeMillis() - ch.lastRx > Protocol.DEAD_MS) {
                     RelayState.log("Controller silent, dropping link")
                     ch.close()
                 }

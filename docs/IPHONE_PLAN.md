@@ -64,8 +64,10 @@ Code in `ios/` on branch `iphone`. `.github/workflows/ios.yml` builds an unsigne
 - Settings (connection, SIM phone battery/signal, default SIM, auto-reply, log), low battery warning for the SIM phone, forget.
 - Favourites are stored on the iPhone (star a number in a contact).
 
-### Phase 6: Background reliability and release
-- `bluetooth-central` background mode, state restoration, reconnect after the iPhone restarts.
+### Phase 6: Background reliability and release (background part built in 0.4, not tested on phones)
+- [x] `bluetooth-central` background mode, state restoration, quiet links kept alive on both sides.
+- [x] GitHub tests: iPhone crypto, OTP and framing checked against the Android code's output (`ios/tools/GenVectors.java`).
+- Don't swipe Dialer away in the iPhone's app switcher: iOS then stops it completely until it is opened again. After an iPhone restart, open Dialer once.
 - Test a full day on battery; fix drops.
 - TestFlight build, then App Store submission (or keep it on TestFlight if review refuses CallKit).
 - README: iPhone setup.
