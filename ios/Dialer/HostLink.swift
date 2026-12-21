@@ -204,7 +204,7 @@ final class HostLink: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
 
     func peripheral(_ p: CBPeripheral, didDiscoverCharacteristicsFor s: CBService, error: Error?) {
         guard let ch = s.characteristics?.first(where: { $0.uuid == BleIds.psm }) else {
-            return linkFailed(p, "The SIM phone needs iPhone Dialer 0.1 or newer")
+            return linkFailed(p, "The SIM phone needs Dialer 10.1 or newer")
         }
         // Encrypted read: the first time, iOS shows its Bluetooth pairing prompt here.
         p.readValue(for: ch)

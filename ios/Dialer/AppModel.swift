@@ -97,7 +97,7 @@ final class AppModel: ObservableObject {
     static let version: String = {
         let v = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
         let b = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?"
-        return "iPhone Dialer \(v) (\(b))"
+        return "Dialer \(v) (\(b))"
     }()
 
     init() {

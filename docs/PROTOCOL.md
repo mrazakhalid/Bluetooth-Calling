@@ -10,7 +10,7 @@ Source of truth: `SecureChannel.kt`, `Crypto.kt`, `HostService.kt`, `HostExtras.
 | Android | Classic RFCOMM, secure (bonded, encrypted) | SDP service UUID `7f3c9a52-4e1b-4d8a-9c6e-2b5f8d1a0e47`, name `BTCallRelay` |
 | iPhone | BLE L2CAP connection-oriented channel, secure (LE pairing, encrypted, MITM-protected) | see below |
 
-BLE (host iPhone Dialer 0.1+, Android build 18+):
+BLE (host Dialer 10.1+, Android build 18+):
 1. Scan for service UUID `7f3c9a53-4e1b-4d8a-9c6e-2b5f8d1a0e47` (connectable advertising, no name in the packet).
 2. Connect and read characteristic `ABDD3056-28FA-441D-A470-55A75A52553A` (Apple's standard L2CAP PSM UUID) in that service.
    It needs an encrypted, MITM-protected link, so the **first read makes iOS show its Bluetooth pairing prompt** (accept on both phones).

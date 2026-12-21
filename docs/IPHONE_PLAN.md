@@ -29,8 +29,8 @@ Android-only version can go there; iPhone work happens on `main`.
       if a bug needs Xcode's debugger.
 
 ### Phase 1: BLE on the Android SIM phone (Windows only, no Mac needed) ✅ built, not yet tested on the phone
-Version **iPhone Dialer 0.1** (Android build 18, installed on the Redmi). Nothing changes for the Samsung.
-Version naming: the Android-only app stays **Dialer 2.4.4** (branch `android-2.4.4`); everything for the iPhone is **iPhone Dialer 0.x**.
+Version **Dialer 10.1** (Android build 18, installed on the Redmi). Nothing changes for the Samsung.
+Version naming: one app name, **Dialer**. 2.x is Android-only (2.4.4 saved on branch `android-2.4.4`); **10.x** (branch `iphone`) adds the iPhone link and installs as a normal update over 2.4.4.
 - [x] `BleHost.kt`: secure BLE L2CAP server (`listenUsingL2capChannel`) next to the RFCOMM server; L2CAP sockets are
       `BluetoothSocket`s, so `SecureChannel` needed no rewrite.
 - [x] Advertises the Dialer BLE service; Apple's standard PSM characteristic returns the L2CAP PSM (encrypted read → iOS pairing prompt).
@@ -39,8 +39,8 @@ Version naming: the Android-only app stays **Dialer 2.4.4** (branch `android-2.4
 - [x] `docs/PROTOCOL.md`: transports, frames, handshake, every command and event.
 - [ ] Test on the Redmi: Samsung still connects; "BLE: visible to iPhone" in the log; nRF Connect on any phone sees the service.
 
-### Phase 2: iPhone app skeleton and pairing (built by GitHub Actions) ✅ built (iPhone Dialer 0.1), not yet tested on phones
-Code in `ios/` on branch `iphone`. `.github/workflows/ios.yml` builds an unsigned `iPhoneDialer-0.1.ipa` (download from the Actions run, install with Sideloadly).
+### Phase 2: iPhone app skeleton and pairing (built by GitHub Actions) ✅ built (Dialer 10.1), not yet tested on phones
+Code in `ios/` on branch `iphone`. `.github/workflows/ios.yml` builds an unsigned `Dialer-10.1.ipa` (download from the Actions run, install with Sideloadly).
 - Xcode project in `ios/` (iOS 17+), generated with XcodeGen in CI; GitHub Actions workflow that outputs an unsigned `.ipa`.
 - In-app log screen (no Xcode debugger in this setup).
 - CoreBluetooth: scan for the Dialer service, read the PSM, open the L2CAP channel.
@@ -48,23 +48,23 @@ Code in `ios/` on branch `iphone`. `.github/workflows/ios.yml` builds an unsigne
 - Screen: connection status, SIM phone battery and signal.
 - Done when the iPhone pairs with the Redmi and stays connected.
 
-### Phase 3: Calls ✅ built (iPhone Dialer 0.2), not yet tested on phones
+### Phase 3: Calls ✅ built (Dialer 10.2), not yet tested on phones
 - Keypad and dial (choose SIM 1/SIM 2), end call.
 - In-call screen: timer, mute, speaker, earbuds, keypad tones, hold/merge/swap.
 - Incoming call through CallKit (system ring screen, works locked): Answer, Decline; silence with the side button. In-app ring screen adds Message (quick replies, then decline).
 - Missed-call notification.
 
-### Phase 4: Messages ✅ built (iPhone Dialer 0.3), not yet tested on phones
+### Phase 4: Messages ✅ built (Dialer 10.3), not yet tested on phones
 - Conversation list, chat, send and receive SMS.
 - Notifications with reply and OTP Copy.
 - Auto-reply settings.
 
-### Phase 5: Recents, Contacts and the rest ✅ built (iPhone Dialer 0.3), not yet tested on phones
+### Phase 5: Recents, Contacts and the rest ✅ built (Dialer 10.3), not yet tested on phones
 - Recents (call back, message), Contacts with favourites (iOS Contacts permission).
 - Settings (connection, SIM phone battery/signal, default SIM, auto-reply, log), low battery warning for the SIM phone, forget.
 - Favourites are stored on the iPhone (star a number in a contact).
 
-### Phase 6: Background reliability and release (background part built in 0.4, not tested on phones)
+### Phase 6: Background reliability and release (background part built in 10.4, not tested on phones)
 - [x] `bluetooth-central` background mode, state restoration, quiet links kept alive on both sides.
 - [x] GitHub tests: iPhone crypto, OTP and framing checked against the Android code's output (`ios/tools/GenVectors.java`).
 - Don't swipe Dialer away in the iPhone's app switcher: iOS then stops it completely until it is opened again. After an iPhone restart, open Dialer once.
