@@ -73,6 +73,7 @@ class ControllerActivity : Activity() {
     // keypad
     private lateinit var numberText: EditText
     private lateinit var suggestions: LinearLayout
+    private lateinit var keypadDisplay: View
     /** The number being typed (lives in the editable field so the cursor can move). */
     private val digits: String get() = if (::numberText.isInitialized) numberText.text.toString() else ""
     private lateinit var nameText: TextView
@@ -496,6 +497,7 @@ class ControllerActivity : Activity() {
             setOnClickListener { pasteNumber() }
         }
         pastePill = paste
+        keypadDisplay = display
         display.addView(suggestions, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
         display.addView(nameText, LinearLayout.LayoutParams(-2, -2))
         display.addView(numberText, LinearLayout.LayoutParams(-1, dp(64)))
@@ -623,15 +625,38 @@ class ControllerActivity : Activity() {
         'i' to '4', 'j' to '5', 'k' to '5', 'l' to '5', 'm' to '6', 'n' to '6', 'o' to '6', 'p' to '7', 'q' to '7', 'r' to '7',
         's' to '7', 't' to '8', 'u' to '8', 'v' to '8', 'w' to '9', 'x' to '9', 'y' to '9', 'z' to '9')
 
-    private fun toT9(s: String) = s.lowercase().map { c -> if (c.isDigit()) c else t9[c] ?: ' ' }.joinToString("")
+    private fun toT9(s: String) = s.map { c ->
+        // "é" counts as "e"; anything that isn't a letter or digit separates words.
+        val plain = java.text.Normalizer.normalize(c.toString(), java.text.Normalizer.Form.NFD).first().lowercaseChar()
+        if (plain in '0'..'9') plain else t9[plain] ?: ' '
+    }.joinToString("")
 
-    /** Where in [name] the typed digits match (as T9 letters), or null. Tries each word start. */
-    private fun t9Match(name: String, d: String): IntRange? {
-        val keys = toT9(name)
-        for (i in keys.indices) {
-            if ((i == 0 || keys[i - 1] == ' ') && keys.startsWith(d, i)) return i until i + d.length
+    private data class Hit(val p: Person, val number: String, val nameRange: IntRange?, val score: Int)
+
+    /** Every contact matching the typed digits, best first: whole name, start of the name, start of a later word, number, inside a word. */
+    private fun findContacts(q: String): List<Hit> {
+        val calls = HashMap<String, Int>()
+        RelayState.callLog.forEach { calls.merge(threadKey(it.number), 1, Int::plus) }
+        val hits = ArrayList<Hit>()
+        for (p in people) {
+            if (p.numbers.isEmpty()) continue
+            val keys = toT9(p.name)
+            val start = keys.indices.firstOrNull { (it == 0 || keys[it - 1] == ' ') && keys.startsWith(q, it) } ?: -1
+            val inside = if (start < 0 && q.length >= 3) keys.indexOf(q) else -1
+            val byNumber = p.numbers.firstOrNull { it.filter { c -> c.isDigit() }.contains(q) }
+            val score = when {
+                start == 0 && keys.trim().length == q.length -> 0
+                start == 0 -> 1
+                start > 0 -> 2
+                byNumber != null -> 3
+                inside >= 0 -> 4
+                else -> continue
+            }
+            val at = if (start >= 0) start else if (score == 4) inside else -1
+            hits += Hit(p, byNumber ?: p.numbers.first(), if (at >= 0) at until at + q.length else null, score)
         }
-        return null
+        return hits.sortedWith(compareBy<Hit>({ it.score }, { !it.p.starred },
+            { h -> -h.p.numbers.sumOf { calls[threadKey(it)] ?: 0 } }, { it.p.name.lowercase() }))
     }
 
     /** Contacts matching the typed digits by name (T9, e.g. 7285 → Paul) or by number, shown above the number. */
@@ -639,58 +664,77 @@ class ControllerActivity : Activity() {
         suggestions.removeAllViews()
         val q = d.filter { it.isDigit() }
         if (q.isEmpty() || q != d || people.isEmpty()) return
-        data class Hit(val p: Person, val number: String, val nameRange: IntRange?, val score: Int)
-        val hits = ArrayList<Hit>()
-        for (p in people) {
-            if (p.numbers.isEmpty()) continue
-            val nr = t9Match(p.name, q)
-            val byNumber = p.numbers.firstOrNull { it.filter { c -> c.isDigit() }.contains(q) }
-            when {
-                nr != null -> hits += Hit(p, byNumber ?: p.numbers.first(), nr, if (nr.first == 0) 0 else 1)
-                byNumber != null -> hits += Hit(p, byNumber, null, 2)
-            }
+        val hits = findContacts(q)
+        // Only as many rows as fit above the number, so the best match is never pushed off the top.
+        val room = keypadDisplay.height - dp(64 + 14 + 10) - (if (nameText.visibility == View.GONE) 0 else dp(24))
+        val row = dp(54)
+        val fit = if (keypadDisplay.height == 0) 2 else (room / row).coerceIn(0, 3)
+        val shown = if (hits.size <= fit) hits.size else ((room - dp(34)) / row).coerceIn(1, 3)
+        hits.take(shown).forEach { h ->
+            suggestions.addView(contactHit(h, q) { setDigits(clean(h.number)) }, LinearLayout.LayoutParams(-1, row))
         }
-        if (hits.isEmpty()) return
-        val sorted = hits.sortedWith(compareBy<Hit>({ it.score }, { !it.p.starred }, { it.p.name.lowercase() }))
-        for (h in sorted.take(3)) {
-            val row = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(10), dp(8), dp(10), dp(8))
-                background = pal.ripple(pal.rounded(pal.keypadBg, dp(16).toFloat()))
-                setOnClickListener { setDigits(clean(h.number)) }
-            }
-            row.addView(TextView(this).apply {
-                text = initialOf(h.p.name)
-                setTextColor(Color.WHITE)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
-                gravity = Gravity.CENTER
-                background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                    pal.tile(h.p.name).let { intArrayOf(it.first, it.second) }).apply { shape = GradientDrawable.OVAL }
-            }, LinearLayout.LayoutParams(dp(40), dp(40)))
-            val texts = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-            texts.addView(TextView(this).apply {
-                setTextColor(pal.text)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
-                maxLines = 1
-                ellipsize = android.text.TextUtils.TruncateAt.END
-                text = highlight(h.p.name, h.nameRange)
-            })
-            texts.addView(TextView(this).apply {
-                setTextColor(pal.sub)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-                val n = formatNumber(clean(h.number))
-                text = if (h.nameRange == null) highlightDigits(n, q) else n
-            })
-            row.addView(texts, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(14) })
-            suggestions.addView(row, LinearLayout.LayoutParams(-1, -2))
-        }
-        if (sorted.size > 3) suggestions.addView(TextView(this).apply {
-            text = "${sorted.size - 3} more"
+        if (hits.size > shown) suggestions.addView(TextView(this).apply {
+            text = "${hits.size - shown} more  ›"
             setTextColor(pal.blue)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-            setPadding(dp(64), dp(2), 0, dp(2))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(64), 0, dp(20), 0)
+            background = pal.ripple(pal.rounded(pal.keypadBg, dp(16).toFloat()))
+            setOnClickListener { showAllHits(hits, q) }
+        }, LinearLayout.LayoutParams(-1, dp(34)))
+    }
+
+    private fun showAllHits(hits: List<Hit>, q: String) {
+        lateinit var dialog: AlertDialog
+        val list = android.widget.ListView(this).apply {
+            divider = null
+            setPadding(dp(8), dp(8), dp(8), dp(8))
+            adapter = object : android.widget.BaseAdapter() {
+                override fun getCount() = hits.size
+                override fun getItem(i: Int) = hits[i]
+                override fun getItemId(i: Int) = i.toLong()
+                override fun getView(i: Int, old: View?, parent: android.view.ViewGroup): View =
+                    contactHit(hits[i], q) { dialog.dismiss(); setDigits(clean(hits[i].number)) }
+                        .apply { layoutParams = android.widget.AbsListView.LayoutParams(-1, dp(60)) }
+            }
+        }
+        dialog = AlertDialog.Builder(this).setTitle("${hits.size} contacts for $q").setView(list)
+            .setNegativeButton("Close", null).show()
+    }
+
+    private fun contactHit(h: Hit, q: String, pick: () -> Unit): View {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(10), 0, dp(10), 0)
+            background = pal.ripple(null)
+            setOnClickListener { pick() }
+        }
+        row.addView(TextView(this).apply {
+            text = initialOf(h.p.name)
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+            gravity = Gravity.CENTER
+            background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                pal.tile(h.p.name).let { intArrayOf(it.first, it.second) }).apply { shape = GradientDrawable.OVAL }
+        }, LinearLayout.LayoutParams(dp(40), dp(40)))
+        val texts = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        texts.addView(TextView(this).apply {
+            setTextColor(pal.text)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            text = highlight(h.p.name, h.nameRange)
         })
+        texts.addView(TextView(this).apply {
+            setTextColor(pal.sub)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            maxLines = 1
+            val n = formatNumber(clean(h.number))
+            text = if (h.nameRange == null) highlightDigits(n, q) else n
+        })
+        row.addView(texts, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(14) })
+        return row
     }
 
     private fun highlight(s: String, r: IntRange?): CharSequence {
@@ -739,9 +783,9 @@ class ControllerActivity : Activity() {
         val n = digits.toString()
         fitNumber(n)
         numberText.isCursorVisible = n.isNotEmpty()
-        renderSuggestions(n)
         nameText.text = if (n.length >= 7) Contacts.name(this, n) ?: "" else ""
-        nameText.visibility = if (nameText.text.isEmpty()) View.INVISIBLE else View.VISIBLE
+        nameText.visibility = if (nameText.text.isEmpty()) View.GONE else View.VISIBLE
+        renderSuggestions(n)
         backspace.visibility = if (n.isEmpty()) View.INVISIBLE else View.VISIBLE
         addContactBtn.visibility = if (n.isEmpty()) View.GONE else View.VISIBLE
         updateNav()
@@ -1028,13 +1072,19 @@ class ControllerActivity : Activity() {
                 ellipsize = android.text.TextUtils.TruncateAt.END
                 setShadowLayer(6f, 0f, 1f, 0x55000000)
             }
+            // Darkens the bottom of a photo so the white name stays readable on bright pictures.
+            val shade = View(this).apply {
+                background = GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP, intArrayOf(0xB3000000.toInt(), 0x66000000, 0))
+            }
             tile.addView(photo, FrameLayout.LayoutParams(-1, -1))
+            tile.addView(shade, FrameLayout.LayoutParams(-1, (w * 0.7f).toInt(), Gravity.BOTTOM))
             tile.addView(ring, FrameLayout.LayoutParams((w * 0.55f).toInt(), (w * 0.55f).toInt(), Gravity.CENTER_HORIZONTAL or Gravity.TOP)
                 .apply { topMargin = (w * 0.15f).toInt() })
             tile.addView(name, FrameLayout.LayoutParams(-1, (w * 0.54f).toInt(), Gravity.BOTTOM).apply { setMargins(dp(6), 0, dp(6), 0) })
             ContactsRepo.loadPhoto(photo, p.photo) { has ->
                 ring.visibility = if (has) View.GONE else View.VISIBLE
                 photo.visibility = if (has) View.VISIBLE else View.GONE
+                shade.visibility = photo.visibility
             }
             favGrid.addView(tile, GridLayout.LayoutParams().apply {
                 width = w; height = (w * 1.19f).toInt()

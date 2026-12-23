@@ -37,6 +37,31 @@ struct Favorite: Codable, Identifiable, Equatable {
     var id: String { contactId + number }
 }
 
+/// Keypad search: names typed with the number keys (6686 finds Moto), same order as on Android.
+enum KeypadSearch {
+    private static let groups: [(Character, String)] = [("2", "abc"), ("3", "def"), ("4", "ghi"), ("5", "jkl"),
+                                                        ("6", "mno"), ("7", "pqrs"), ("8", "tuv"), ("9", "wxyz")]
+
+    static func keys(_ name: String) -> String {
+        let plain = name.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil).lowercased()
+        return String(plain.map { c -> Character in
+            if ("0"..."9").contains(c) { return c }
+            return groups.first { $0.1.contains(c) }?.0 ?? " "
+        })
+    }
+
+    /// 0 whole name, 1 start of the name, 2 start of a later word, 3 number, 4 inside a word, nil no match.
+    static func score(name: String, numbers: [String], digits q: String) -> Int? {
+        guard !q.isEmpty else { return nil }
+        let k = keys(name)
+        if k.trimmingCharacters(in: .whitespaces) == q { return 0 }
+        if k.hasPrefix(q) { return 1 }
+        if k.contains(" " + q) { return 2 }
+        if numbers.contains(where: { $0.filter(\.isNumber).contains(q) }) { return 3 }
+        return q.count >= 3 && k.contains(q) ? 4 : nil
+    }
+}
+
 /// The iPhone's own contacts (read only).
 enum ContactsBook {
     static var authorized: Bool {
@@ -104,6 +129,20 @@ extension AppModel {
             if out.count >= 30 { break }
         }
         return out
+    }
+
+    /// Every contact matching the digits typed on the keypad, best first.
+    func keypadMatches(_ typed: String) -> [ContactMatch] {
+        guard !typed.isEmpty, typed.allSatisfy(\.isNumber) else { return [] }
+        let starred = Set(favorites.map(\.contactId))
+        let hits = people.compactMap { p -> (score: Int, fav: Int, match: ContactMatch)? in
+            guard let s = KeypadSearch.score(name: p.name, numbers: p.phones.map(\.number), digits: typed),
+                  let ph = p.phones.first(where: { $0.number.filter(\.isNumber).contains(typed) }) ?? p.phones.first
+            else { return nil }
+            return (s, starred.contains(p.id) ? 0 : 1, ContactMatch(name: p.name, label: ph.label, number: ph.number))
+        }
+        return hits.sorted { ($0.score, $0.fav, $0.match.name.lowercased()) < ($1.score, $1.fav, $1.match.name.lowercased()) }
+            .map(\.match)
     }
 
     func isFavorite(_ p: Person, _ number: String) -> Bool {

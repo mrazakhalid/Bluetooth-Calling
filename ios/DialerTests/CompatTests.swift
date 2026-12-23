@@ -82,4 +82,15 @@ final class CompatTests: XCTestCase {
         XCTAssertEqual(got.first?["t"] as? String, "hello")
         XCTAssertEqual((got.last?["s"] as? String)?.count, 3000)
     }
+
+    func testKeypadSearch() {
+        func score(_ n: String, _ q: String, _ nums: [String] = []) -> Int? { KeypadSearch.score(name: n, numbers: nums, digits: q) }
+        XCTAssertEqual(score("Moto", "6686"), 0)
+        XCTAssertEqual(score("Motors Isl", "6686"), 1)
+        XCTAssertEqual(score("Zee Motors", "6686"), 2)
+        XCTAssertEqual(score("Ali", "6686", ["0300 6686123"]), 3)
+        XCTAssertEqual(score("Remotor", "6686"), 4)
+        XCTAssertEqual(score("M\u{00F3}to", "6686"), 0)
+        XCTAssertNil(score("Baba", "6686", ["0300 1234567"]))
+    }
 }

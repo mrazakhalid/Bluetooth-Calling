@@ -46,6 +46,47 @@ struct KeypadView: View {
     @EnvironmentObject var m: AppModel
     @Binding var showSettings: Bool
     @State private var number = ""
+    @State private var showMatches = false
+
+    private func pick(_ c: ContactMatch) {
+        number = c.number.filter { "0123456789+*#".contains($0) }
+        showMatches = false
+    }
+
+    /// Name line under the number: the best match, and a way to see all of them.
+    @ViewBuilder private var matchLine: some View {
+        let name = number.isEmpty ? "" : m.displayName(number)
+        if !name.isEmpty && name != number {
+            Text(name).font(.subheadline).foregroundStyle(.blue)
+        } else {
+            let found = m.keypadMatches(number)
+            HStack(spacing: 14) {
+                if let best = found.first {
+                    Button(best.name) { pick(best) }.lineLimit(1)
+                    if found.count > 1 { Button("\(found.count - 1) more") { showMatches = true }.fixedSize() }
+                } else {
+                    Text(" ")
+                }
+            }
+            .font(.subheadline)
+            .padding(.horizontal, 24)
+            .sheet(isPresented: $showMatches) {
+                NavigationStack {
+                    List(Array(found.enumerated()), id: \.offset) { _, c in
+                        Button { pick(c) } label: {
+                            VStack(alignment: .leading) {
+                                Text(c.name).foregroundStyle(Color.primary)
+                                Text(c.number).font(.footnote).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                    .navigationTitle("Contacts for \(number)")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { showMatches = false } } }
+                }
+            }
+        }
+    }
 
     var body: some View {
         NavigationStack {
@@ -65,12 +106,7 @@ struct KeypadView: View {
                             Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = number }
                         }
                     }
-                if !number.isEmpty {
-                    let name = m.displayName(number)
-                    Text(name == number ? " " : name).font(.subheadline).foregroundStyle(.blue)
-                } else {
-                    Text(" ").font(.subheadline)
-                }
+                matchLine
                 Spacer(minLength: 8)
 
                 LazyVGrid(columns: Array(repeating: GridItem(.fixed(78), spacing: 26), count: 3), spacing: 16) {
