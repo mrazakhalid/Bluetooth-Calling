@@ -100,7 +100,7 @@ class HostActivity : Activity() {
         col.addView(hotspotTestBtn)
         callCtlBtn = Ui.button(this, "Enable call control") { enableCallControl() }
         col.addView(callCtlBtn)
-        col.addView(Ui.label(this, "On Redmi also: Settings > Apps > BT Call Relay > Battery saver > No restrictions. In Recent apps, pull the app card down to lock it.", 13f))
+        col.addView(Ui.label(this, "On Redmi also: Settings > Apps > Dialer > Battery saver > No restrictions. In Recent apps, pull the app card down to lock it.", 13f))
 
         col.addView(Ui.section(this, "Activity log"))
         log = Ui.label(this, sizeSp = 12f).apply { setTextIsSelectable(true) }

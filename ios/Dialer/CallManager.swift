@@ -29,9 +29,7 @@ final class CallManager: NSObject, CXProviderDelegate {
     func hostState(_ state: String, number: String?, name: String) {
         switch state {
         case "ringing":
-            guard ringingId == nil, activeId == nil else { return }
-            let id = UUID()
-            ringingId = id
+            guard activeId == nil else { return }
             let u = CXCallUpdate()
             u.remoteHandle = CXHandle(type: .phoneNumber, value: number ?? "Unknown")
             u.localizedCallerName = name
@@ -40,6 +38,14 @@ final class CallManager: NSObject, CXProviderDelegate {
             u.supportsGrouping = false
             u.supportsUngrouping = false
             u.supportsDTMF = false
+            // Android reports each call twice, first without the number and a few ms later with it:
+            // the second one puts the caller's name on the call that is already ringing.
+            if let id = ringingId {
+                if number != nil { provider.reportCall(with: id, updated: u) }
+                return
+            }
+            let id = UUID()
+            ringingId = id
             provider.reportNewIncomingCall(with: id, update: u) { [weak self] error in
                 guard let error else { return }
                 DispatchQueue.main.async {

@@ -14,7 +14,7 @@ class MainActivity : Activity() {
             Prefs.MODE_CONTROLLER -> return go(ControllerActivity::class.java)
         }
         val col = Ui.page(this)
-        col.addView(Ui.title(this, "BT Call Relay"))
+        col.addView(Ui.title(this, "Dialer"))
         col.addView(Ui.label(this, "Install this app on both phones. Choose what THIS phone is:"))
 
         col.addView(Ui.section(this, "Phone with the SIM card"))

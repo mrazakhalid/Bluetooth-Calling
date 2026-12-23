@@ -2,6 +2,8 @@
 <resources>
     <style name="AppTheme" parent="android:Theme.DeviceDefault.DayNight">
         <item name="android:colorAccent">#1E88E5</item>
+        <!-- Dark status bar icons in light mode (white ones were invisible), light in dark mode -->
+        <item name="android:windowLightStatusBar">@bool/light_mode</item>
     </style>
 
     <!-- Main dialer: no action bar, transparent system bars like One UI's Phone app -->

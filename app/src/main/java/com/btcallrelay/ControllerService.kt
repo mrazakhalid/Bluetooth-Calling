@@ -64,6 +64,7 @@ class ControllerService : Service() {
                 // Cancelling stops the ringtone; the call is shown again on the quiet channel.
                 RelayState.silenced = true
                 cancelIncoming()
+                shownCaller = RelayState.callNumber ?: ""
                 showIncoming(RelayState.callNumber)
                 RelayState.changed()
             }
@@ -203,7 +204,7 @@ class ControllerService : Service() {
                 // Use the SIM phone's own start time so a Bluetooth reconnect mid-call doesn't restart the timer.
                 val since = m.optLong("since", 0L)
                 if (since > 0L && since <= System.currentTimeMillis() + 5_000) { RelayState.callSince = since; RelayState.changed() }
-                if (state == "ringing") showIncoming(number) else cancelIncoming()
+                if (state == "ringing") ring(RelayState.callNumber) else cancelIncoming()
                 updateStatusNotification()
             }
             "sims" -> {
@@ -314,7 +315,7 @@ class ControllerService : Service() {
         }
         val b = Notification.Builder(this, CH_STATUS)
             .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
-            .setContentTitle("BT Call Relay")
+            .setContentTitle("Dialer")
             .setContentText(text)
             .setContentIntent(open)
             .setOngoing(true)
@@ -326,6 +327,28 @@ class ControllerService : Service() {
 
     private fun updateStatusNotification() {
         if (running) getSystemService(NotificationManager::class.java).notify(NOTIF_ID, buildStatusNotification())
+    }
+
+    /** What the incoming-call notification shows now: null = nothing, "" = unknown number. */
+    @Volatile private var shownCaller: String? = null
+    private val ringUnknown = Runnable {
+        if (RelayState.callState == "ringing" && RelayState.callNumber == null) ring("")
+    }
+
+    /**
+     * Android reports each incoming call twice, first without the number and a few ms later with it.
+     * Posting the notification again right away cuts its ringtone off, so wait briefly for the number
+     * and never post the same caller twice.
+     */
+    private fun ring(number: String?) {
+        main.removeCallbacks(ringUnknown)
+        if (number == null) {
+            if (shownCaller == null) main.postDelayed(ringUnknown, 700)
+            return
+        }
+        if (number == shownCaller) return
+        shownCaller = number
+        showIncoming(number.ifEmpty { null })
     }
 
     private fun showIncoming(number: String?) {
@@ -342,6 +365,7 @@ class ControllerService : Service() {
             .setContentIntent(open)
             .setFullScreenIntent(open, true)
             .setOngoing(true)
+            .setOnlyAlertOnce(true) // a late caller number updates it without restarting the ringtone
             .addAction(Notification.Action.Builder(null, "Message", PendingIntent.getActivity(this, 5,
                 Intent(this, ControllerActivity::class.java).putExtra(ControllerActivity.EXTRA_QUICK_REPLY, true)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)).build())
@@ -444,7 +468,11 @@ class ControllerService : Service() {
         getSystemService(NotificationManager::class.java).notify(id, b.build())
     }
 
-    private fun cancelIncoming() = getSystemService(NotificationManager::class.java).cancel(INCOMING_ID)
+    private fun cancelIncoming() {
+        main.removeCallbacks(ringUnknown)
+        shownCaller = null
+        getSystemService(NotificationManager::class.java).cancel(INCOMING_ID)
+    }
 
     companion object {
         private const val CH_STATUS = "ctrl_status"
