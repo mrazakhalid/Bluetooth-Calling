@@ -671,7 +671,7 @@ class ControllerActivity : Activity() {
         val fit = if (keypadDisplay.height == 0) 2 else (room / row).coerceIn(0, 3)
         val shown = if (hits.size <= fit) hits.size else ((room - dp(34)) / row).coerceIn(1, 3)
         hits.take(shown).forEach { h ->
-            suggestions.addView(contactHit(h, q) { setDigits(clean(h.number)) }, LinearLayout.LayoutParams(-1, row))
+            suggestions.addView(contactHit(h, q, pal.keypadBg) { setDigits(clean(h.number)) }, LinearLayout.LayoutParams(-1, row))
         }
         if (hits.size > shown) suggestions.addView(TextView(this).apply {
             text = "${hits.size - shown} more  ›"
@@ -694,21 +694,24 @@ class ControllerActivity : Activity() {
                 override fun getItem(i: Int) = hits[i]
                 override fun getItemId(i: Int) = i.toLong()
                 override fun getView(i: Int, old: View?, parent: android.view.ViewGroup): View =
-                    contactHit(hits[i], q) { dialog.dismiss(); setDigits(clean(hits[i].number)) }
+                    contactHit(hits[i], q, pal.card, { dialog.dismiss() }) { setDigits(clean(hits[i].number)) }
                         .apply { layoutParams = android.widget.AbsListView.LayoutParams(-1, dp(60)) }
             }
         }
         dialog = AlertDialog.Builder(this).setTitle("${hits.size} contacts for $q").setView(list)
             .setNegativeButton("Close", null).show()
+        // Same colour as the rows, which must be solid to cover the swipe colours behind them.
+        dialog.window?.setBackgroundDrawable(android.graphics.drawable.InsetDrawable(pal.rounded(pal.card, dp(26).toFloat()), dp(16)))
     }
 
-    private fun contactHit(h: Hit, q: String, pick: () -> Unit): View {
+    /** One match: tap fills in the number, swipe right calls it, swipe left opens its messages. */
+    private fun contactHit(h: Hit, q: String, bg: Int, close: () -> Unit = {}, pick: () -> Unit): View {
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(10), 0, dp(10), 0)
-            background = pal.ripple(null)
-            setOnClickListener { pick() }
+            background = pal.ripple(pal.rounded(bg, dp(16).toFloat()))
+            setOnClickListener { close(); pick() }
         }
         row.addView(TextView(this).apply {
             text = initialOf(h.p.name)
@@ -734,7 +737,11 @@ class ControllerActivity : Activity() {
             text = if (h.nameRange == null) highlightDigits(n, q) else n
         })
         row.addView(texts, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(14) })
-        return row
+        return SwipeRow(this, pal, row, onCall = { close(); dial(clean(h.number)) }, onMessage = { close(); openThread(clean(h.number)) }).apply {
+            row.layoutParams = FrameLayout.LayoutParams(-1, -1)
+            background = pal.rounded(bg, dp(16).toFloat())
+            clipToOutline = true
+        }
     }
 
     private fun highlight(s: String, r: IntRange?): CharSequence {

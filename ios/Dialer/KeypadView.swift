@@ -63,6 +63,10 @@ struct KeypadView: View {
             HStack(spacing: 14) {
                 if let best = found.first {
                     Button(best.name) { pick(best) }.lineLimit(1)
+                        .contextMenu {
+                            Button("Call", systemImage: "phone") { m.dial(best.number) }
+                            Button("Message", systemImage: "message") { m.requestedThread = best.number }
+                        }
                     if found.count > 1 { Button("\(found.count - 1) more") { showMatches = true }.fixedSize() }
                 } else {
                     Text(" ")
@@ -78,6 +82,12 @@ struct KeypadView: View {
                                 Text(c.name).foregroundStyle(Color.primary)
                                 Text(c.number).font(.footnote).foregroundStyle(.secondary)
                             }
+                        }
+                        .swipeActions(edge: .leading) {
+                            Button { showMatches = false; m.dial(c.number) } label: { Label("Call", systemImage: "phone.fill") }.tint(.green)
+                        }
+                        .swipeActions(edge: .trailing) {
+                            Button { showMatches = false; m.requestedThread = c.number } label: { Label("Message", systemImage: "message.fill") }.tint(.blue)
                         }
                     }
                     .navigationTitle("Contacts for \(number)")
