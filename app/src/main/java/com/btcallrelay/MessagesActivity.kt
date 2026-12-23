@@ -251,14 +251,12 @@ class MessagesActivity : Activity() {
     private fun listMenu(anchor: View) {
         val pm = PopupMenu(this, anchor)
         pm.menu.add(0, 1, 0, "Mark all as read")
-        pm.menu.add(0, 2, 1, "SIM for texts")
         pm.menu.add(0, 3, 2, "Settings")
         pm.menu.add(0, 4, 3, AutoReplyUi.summary(this))
         pm.menu.add(0, 5, 4, "Import old texts")
         pm.setOnMenuItemClickListener {
             when (it.itemId) {
                 1 -> MessageStore.all(this).map { m -> threadKey(m.number) }.distinct().forEach { k -> MessageStore.markRead(this, k) }
-                2 -> chooseSim()
                 3 -> startActivity(Intent(this, ControllerSettingsActivity::class.java))
                 4 -> AutoReplyUi.show(this)
                 5 -> { ControllerService.start(this, ControllerService.ACTION_IMPORT_SMS); Toast.makeText(this, "Importing old texts from the SIM phone…", Toast.LENGTH_SHORT).show() }
@@ -547,7 +545,6 @@ class MessagesActivity : Activity() {
         val send = FrameLayout(this).apply {
             background = pal.ripple(pal.circle(pal.blue))
             setOnClickListener { sendNow() }
-            setOnLongClickListener { chooseSim(); true }
         }
         send.addView(ImageView(this).apply { setImageResource(R.drawable.ic_send); tint(Color.WHITE) },
             FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER).apply { leftMargin = dp(3) })
@@ -566,11 +563,9 @@ class MessagesActivity : Activity() {
 
     private fun chatMenu(anchor: View) {
         val pm = PopupMenu(this, anchor)
-        pm.menu.add(0, 1, 0, "SIM for texts")
         pm.menu.add(0, 2, 1, "Delete conversation")
         pm.setOnMenuItemClickListener {
             when (it.itemId) {
-                1 -> chooseSim()
                 2 -> AlertDialog.Builder(this).setTitle("Delete conversation?")
                     .setMessage("Deletes these messages from this phone. Texts stay on the SIM phone.")
                     .setPositiveButton("Delete") { _, _ -> MessageStore.deleteThread(this, threadKey(thread!!)); finish() }
@@ -579,19 +574,6 @@ class MessagesActivity : Activity() {
             true
         }
         pm.show()
-    }
-
-    /** SIM for texts only (SIM 2 by default); calls keep their own setting. */
-    private fun chooseSim() {
-        val sims = RelayState.sims
-        if (sims.isEmpty()) {
-            Toast.makeText(this, "Connect to the SIM phone first to see its SIM cards", Toast.LENGTH_SHORT).show()
-            return
-        }
-        val names = (listOf("SIM phone's default") + sims.map { it.label }).toTypedArray()
-        AlertDialog.Builder(this).setTitle("Send texts using")
-            .setItems(names) { _, w -> prefs.smsSimChoice = if (w == 0) -1 else sims[w - 1].id; renderedSignature = ""; render() }
-            .show()
     }
 
     private fun sendNow() {

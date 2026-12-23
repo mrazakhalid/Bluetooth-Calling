@@ -8,7 +8,6 @@ import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.os.BatteryManager
 import android.provider.Telephony
-import android.telecom.TelecomManager
 import android.telephony.SmsManager
 import android.telephony.SubscriptionManager
 import android.telephony.TelephonyManager
@@ -103,19 +102,19 @@ object AutoReply {
         if (now - s.getLong(key, 0) < GAP_MS) return null
         if (ctx.checkSelfPermission(Manifest.permission.SEND_SMS) != PackageManager.PERMISSION_GRANTED) return null
         return runCatching {
-            smsManager(ctx, s.getInt("sim", -1)).let { sms -> sms.sendMultipartTextMessage(number, null, sms.divideMessage(text), null, null) }
+            val sms = textSms(ctx) ?: return null
+            sms.sendMultipartTextMessage(number, null, sms.divideMessage(text), null, null)
             s.edit().putLong(key, now).apply()
             RelayState.log("Auto-reply sent to $number")
             text
         }.getOrNull()
     }
 
-    /** SmsManager for the SIM in [slotIndex] of the phone's call-capable accounts (same numbering the controller uses). */
-    fun smsManager(ctx: Context, slotIndex: Int): SmsManager {
-        val base = ctx.getSystemService(SmsManager::class.java)
-        val handle = runCatching { ctx.getSystemService(TelecomManager::class.java).callCapablePhoneAccounts.getOrNull(slotIndex) }.getOrNull()
-        val subId = handle?.let { runCatching { ctx.getSystemService(TelephonyManager::class.java).getSubscriptionId(it) }.getOrNull() }
-            ?: SubscriptionManager.getDefaultSmsSubscriptionId()
-        return if (subId != SubscriptionManager.INVALID_SUBSCRIPTION_ID) base.createForSubscriptionId(subId) else base
+    /** SmsManager for Onic (the card in slot 2), or null if it isn't active. Never falls back to Jazz, which has no SMS package. */
+    fun textSms(ctx: Context): SmsManager? {
+        val info = runCatching {
+            ctx.getSystemService(SubscriptionManager::class.java).getActiveSubscriptionInfoForSimSlotIndex(Prefs.TEXT_SIM)
+        }.getOrNull() ?: return null
+        return ctx.getSystemService(SmsManager::class.java).createForSubscriptionId(info.subscriptionId)
     }
 }

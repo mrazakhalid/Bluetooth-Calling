@@ -26,8 +26,6 @@ import android.os.IBinder
 import android.telecom.CallAudioState
 import android.telecom.PhoneAccountHandle
 import android.telecom.TelecomManager
-import android.telephony.SmsManager
-import android.telephony.SubscriptionManager
 import android.telephony.TelephonyManager
 import androidx.core.content.ContextCompat
 import org.json.JSONArray
@@ -572,13 +570,7 @@ class HostService : Service() {
         if (body.isEmpty() || body.length > 2000) return fail("Message is empty or too long")
         if (!granted(Manifest.permission.SEND_SMS)) return fail("Redmi: SMS permission missing")
         try {
-            val handle = simHandles.getOrNull(m.optInt("sim", -1))
-            val tm = getSystemService(TelephonyManager::class.java)
-            val subId = handle?.let { runCatching { tm.getSubscriptionId(it) }.getOrNull() }
-                ?: SubscriptionManager.getDefaultSmsSubscriptionId()
-            val sms = getSystemService(SmsManager::class.java).let {
-                if (subId != SubscriptionManager.INVALID_SUBSCRIPTION_ID) it.createForSubscriptionId(subId) else it
-            }
+            val sms = AutoReply.textSms(this) ?: return fail("Text not sent: Onic (SIM 2) isn't available on the SIM phone")
             val parts = sms.divideMessage(body)
             smsParts[id] = parts.size to to
             val sent = ArrayList((0 until parts.size).map { i ->

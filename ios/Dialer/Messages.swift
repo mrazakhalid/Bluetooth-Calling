@@ -132,7 +132,7 @@ extension AppModel {
 
     private func transmit(_ msg: Msg) {
         guard connected else { return }   // stays "queued" and goes out when the SIM phone reconnects
-        link.send(["t": "sms_send", "id": msg.id, "to": msg.number, "body": msg.body, "sim": selectedSim])
+        link.send(["t": "sms_send", "id": msg.id, "to": msg.number, "body": msg.body, "sim": Self.textSim])
         setStatus(of: msg.id, "sending")
     }
 

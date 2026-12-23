@@ -52,6 +52,8 @@ final class AppModel: ObservableObject {
     @Published var charging = false
     @Published var signal: [SimSignal] = []
     @Published var simLabels: [String] = []
+    /// Texts always go out on SIM 2 (Onic), whichever SIM is picked for calls.
+    static let textSim = 1
     @Published var selectedSim: Int = UserDefaults.standard.object(forKey: "sim") as? Int ?? -1 {
         didSet { UserDefaults.standard.set(selectedSim, forKey: "sim") }
     }
@@ -216,7 +218,7 @@ final class AppModel: ObservableObject {
     }
 
     func setAutoReply(on: Bool, text: String, calls: Bool, sms: Bool) {
-        let msg: [String: Any] = ["t": "autoreply", "on": on, "text": text, "calls": calls, "sms": sms, "sim": selectedSim]
+        let msg: [String: Any] = ["t": "autoreply", "on": on, "text": text, "calls": calls, "sms": sms, "sim": Self.textSim]
         if command(msg) { show(on ? "Auto-reply on" : "Auto-reply off") }
     }
 

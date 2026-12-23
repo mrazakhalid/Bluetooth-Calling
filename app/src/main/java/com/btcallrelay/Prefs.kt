@@ -30,10 +30,8 @@ class Prefs(ctx: Context) {
         get() = sp.getInt("sim_choice", -1)
         set(v) = sp.edit().putInt("sim_choice", v).apply()
 
-    /** SIM for texts, separate from calls. Defaults to SIM 2 (index 1); falls back to default if there's no SIM 2. */
-    var smsSimChoice: Int
-        get() = sp.getInt("sms_sim_choice", 1)
-        set(v) = sp.edit().putInt("sms_sim_choice", v).apply()
+    /** Texts always go out on SIM 2 (Onic), whichever SIM the call is on: Jazz has no SMS package. */
+    val smsSimChoice: Int get() = TEXT_SIM
 
     /** Names shown for the SIM phone's cards, by slot. */
     fun simName(slot: Int): String = sp.getString("sim_name_$slot", null) ?: when (slot) { 0 -> "Jazz"; 1 -> "Onic"; else -> "SIM ${slot + 1}" }
@@ -64,6 +62,7 @@ class Prefs(ctx: Context) {
 
     companion object {
         const val MODE_HOST = "host"
+        const val TEXT_SIM = 1
         const val MODE_CONTROLLER = "controller"
     }
 }

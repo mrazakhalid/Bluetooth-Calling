@@ -86,7 +86,7 @@ HMAC = HMAC-SHA256. `‖` = byte concatenation. Errors: `{"t":"error","reason":.
 | `dtmf` | `digit` (one char) | keypad tone (needs call control) |
 | `hold` | `on` | hold/resume (needs call control) |
 | `merge` / `swap` | | conference / swap (needs call control) |
-| `sms_send` | `id` (controller's id), `to`, `body`, `sim` | send SMS; `sms_status` |
+| `sms_send` | `id` (controller's id), `to`, `body`, `sim` | send SMS, always on SIM 2 (`sim` is ignored since 10.9; fails if SIM 2 is off); `sms_status` |
 | `sms_ack` | `id` | controller stored an incoming SMS; host drops it from its outbox |
 | `sms_history_req` | `limit` (1..3000, default 1500) | `sms_history` chunks |
 | `calls_req` | | `calls` |
