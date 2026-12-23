@@ -38,6 +38,8 @@ object RelayState {
     @Volatile var callSince = 0L
     /** Controller: the ringing call was silenced here (it keeps ringing on the SIM phone). */
     @Volatile var silenced = false
+    /** Controller: the main screen (and so its call screen) is in front of the user. */
+    @Volatile var uiVisible = false
 
     @Volatile var sims: List<Sim> = emptyList()
 

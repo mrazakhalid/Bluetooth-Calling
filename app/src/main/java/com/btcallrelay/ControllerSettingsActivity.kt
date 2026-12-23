@@ -4,10 +4,12 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.AlertDialog
+import android.app.NotificationManager
 import android.bluetooth.BluetoothManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
 import android.provider.Settings
@@ -24,6 +26,7 @@ class ControllerSettingsActivity : Activity() {
     private lateinit var hostBtn: Button
     private lateinit var pairBtn: Button
     private lateinit var batteryBtn: Button
+    private lateinit var fullScreenBtn: Button
     private lateinit var autoReplyBtn: Button
     private var dialog: AlertDialog? = null
     private val listener: () -> Unit = { render() }
@@ -64,6 +67,12 @@ class ControllerSettingsActivity : Activity() {
         col.addView(Ui.section(this, "This phone"))
         batteryBtn = Ui.button(this, "Battery: allow running in background") { askBattery() }
         col.addView(batteryBtn)
+        fullScreenBtn = Ui.button(this, "Calls light up the screen") {
+            if (Build.VERSION.SDK_INT >= 34) startActivity(Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT,
+                Uri.parse("package:$packageName")))
+        }
+        // Before Android 14 the permission can't be switched off.
+        if (Build.VERSION.SDK_INT >= 34) col.addView(fullScreenBtn)
         col.addView(Ui.button(this, "App permissions") { Ui.openAppSettings(this) })
         col.addView(Ui.button(this, "Stop Dialer on this phone") { ControllerService.stop(this) })
         col.addView(Ui.button(this, "Change phone role") {
@@ -137,6 +146,10 @@ class ControllerSettingsActivity : Activity() {
         }
         val ignoring = getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)
         batteryBtn.text = if (ignoring) "✅ Battery: unrestricted" else "⚠️ Battery: allow running in background"
+        if (Build.VERSION.SDK_INT >= 34) {
+            fullScreenBtn.text = if (getSystemService(NotificationManager::class.java).canUseFullScreenIntent())
+                "✅ Calls light up the screen" else "⚠️ Let calls light up the screen"
+        }
         autoReplyBtn.text = AutoReplyUi.summary(this)
 
         val p = RelayState.pendingConfirm

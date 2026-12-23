@@ -289,7 +289,9 @@ final class AppModel: ObservableObject {
         case "result":
             let msg = m["msg"] as? String ?? ""
             log("SIM phone: \(msg)")
-            if !msg.isEmpty { show(msg) }
+            // The call screen already shows mute, speaker and hold.
+            let routine = m["ok"] as? Bool == true && callState == "offhook" && !callMinimized
+            if !msg.isEmpty, !routine { show(msg) }
         default:
             if !handleText(t, m) { log("Received \(t)") }
         }

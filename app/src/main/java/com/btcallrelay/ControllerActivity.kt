@@ -4,6 +4,7 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.AlertDialog
+import android.app.KeyguardManager
 import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.ContentUris
@@ -111,6 +112,7 @@ class ControllerActivity : Activity() {
     private lateinit var heldBar: TextView
     private lateinit var replyLink: TextView
     private lateinit var silenceLink: TextView
+    private lateinit var ringLinks: View
     private lateinit var callKeypad: LinearLayout
     private lateinit var toneDigits: TextView
     private val callActionRows = mutableListOf<View>()
@@ -127,6 +129,9 @@ class ControllerActivity : Activity() {
     private lateinit var returnBar: TextView
     private var callCollapsed = false
     private var lastCallState = "idle"
+    /** Blank cover over everything but the call screen while the phone is locked. */
+    private lateinit var lockCover: View
+    private val lockListener: () -> Unit = { applyLock() }
     private var dialog: AlertDialog? = null
 
     private fun dp(v: Int) = Ui.dp(this, v)
@@ -142,6 +147,8 @@ class ControllerActivity : Activity() {
             startActivity(Intent(this, MainActivity::class.java)); finish(); return
         }
         pal = Pal(this)
+        applyLock()
+        RelayState.addListener(lockListener) // also while in the background, before a call opens this screen
 
         root = FrameLayout(this).apply { setBackgroundColor(pal.bg) }
         pages = listOf(buildKeypad(), buildRecents(), buildContacts())
@@ -158,6 +165,9 @@ class ControllerActivity : Activity() {
         root.addView(returnBar, FrameLayout.LayoutParams(-1, dp(44), Gravity.TOP).apply {
             leftMargin = dp(16); rightMargin = dp(16)
         })
+        lockCover = View(this).apply { setBackgroundColor(pal.bg); isClickable = true; visibility = if (phoneLocked()) View.VISIBLE else View.GONE }
+        root.addView(lockCover, FrameLayout.LayoutParams(-1, -1))
+        lockCover.elevation = dp(8).toFloat() // above the tab bar
         callView = buildCallView()
         root.addView(callView, FrameLayout.LayoutParams(-1, -1))
         root.setOnApplyWindowInsetsListener { _, insets ->
@@ -192,15 +202,39 @@ class ControllerActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        RelayState.uiVisible = true
         RelayState.addListener(listener)
         main.post(tick)
         render()
     }
 
     override fun onPause() {
+        RelayState.uiVisible = false
         RelayState.removeListener(listener)
         main.removeCallbacks(tick)
         super.onPause()
+    }
+
+    override fun onDestroy() {
+        RelayState.removeListener(lockListener)
+        super.onDestroy()
+    }
+
+    private fun phoneLocked() = getSystemService(KeyguardManager::class.java).isKeyguardLocked
+
+    /** Only a call may show over the lock screen; the rest of the app needs the phone unlocked. */
+    private fun applyLock() {
+        val call = RelayState.callState != "idle"
+        setShowWhenLocked(call)
+        setTurnScreenOn(call)
+    }
+
+    /** Runs [action] now, or after the user has unlocked the phone. */
+    private fun whenUnlocked(action: () -> Unit) {
+        if (!phoneLocked()) return action()
+        getSystemService(KeyguardManager::class.java).requestDismissKeyguard(this, object : KeyguardManager.KeyguardDismissCallback() {
+            override fun onDismissSucceeded() = action()
+        })
     }
 
     private fun handleIntent(i: Intent?) {
@@ -258,7 +292,7 @@ class ControllerActivity : Activity() {
     private fun updateNav() {
         if (!::nav.isInitialized) return
         val ringing = RelayState.callState == "ringing" && !callCollapsed // nothing may cover Answer / Decline
-        nav.visibility = if (imeOpen || ringing || (tab == 0 && digits.isNotEmpty())) View.GONE else View.VISIBLE
+        nav.visibility = if (imeOpen || ringing || phoneLocked() || (tab == 0 && digits.isNotEmpty())) View.GONE else View.VISIBLE
     }
 
     private fun selectTab(i: Int) {
@@ -1231,7 +1265,7 @@ class ControllerActivity : Activity() {
             visibility = View.GONE
         }
         val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        top.addView(iconButton(R.drawable.ic_chevron_down) { callCollapsed = true; render() }, LinearLayout.LayoutParams(dp(48), dp(48)))
+        top.addView(iconButton(R.drawable.ic_chevron_down) { whenUnlocked { callCollapsed = true; render() } }, LinearLayout.LayoutParams(dp(48), dp(48)))
         callSimText = TextView(this).apply {
             setTextColor(pal.sub)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
@@ -1251,14 +1285,28 @@ class ControllerActivity : Activity() {
         callNumber = TextView(this).apply { setTextColor(pal.sub); setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f); gravity = Gravity.CENTER }
         callAvatar = TextView(this).apply {
             setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 52f)
             gravity = Gravity.CENTER
+            includeFontPadding = false
         }
         v.addView(callStatus, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(36) })
         v.addView(callName, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
         v.addView(callNumber, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
-        v.addView(callAvatar, LinearLayout.LayoutParams(dp(128), dp(128)).apply { topMargin = dp(40) })
-        v.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
+        // Takes the space the rows below leave free: the avatar shrinks, or hides, so End call is never cut off.
+        val avatarBox = object : FrameLayout(this) {
+            override fun onMeasure(w: Int, h: Int) {
+                val space = MeasureSpec.getSize(h)
+                val size = minOf(dp(128), space - dp(24)).let { if (it < dp(56)) 0 else it }
+                (callAvatar.layoutParams as LayoutParams).apply {
+                    width = size; height = size
+                    topMargin = minOf(dp(40), (space - size) / 2)
+                }
+                val px = size * 0.4f
+                if (px > 0 && callAvatar.textSize != px) callAvatar.setTextSize(TypedValue.COMPLEX_UNIT_PX, px)
+                super.onMeasure(w, h)
+            }
+        }
+        avatarBox.addView(callAvatar, FrameLayout.LayoutParams(dp(128), dp(128), Gravity.TOP or Gravity.CENTER_HORIZONTAL))
+        v.addView(avatarBox, LinearLayout.LayoutParams(-1, 0, 1f))
 
         // Two rows like One UI's in-call screen: Add call · Bluetooth · Speaker / Mute · Message · Hide.
         addCallBtn = roundAction(R.drawable.ic_add, "Add call") {
@@ -1266,12 +1314,14 @@ class ControllerActivity : Activity() {
                 ControllerService.start(this, ControllerService.ACTION_MERGE)
                 return@roundAction
             }
-            addingCall = true
-            callCollapsed = true
-            setDigits("")
-            selectTab(0)
-            render()
-            Toast.makeText(this, "Dial the second number", Toast.LENGTH_SHORT).show()
+            whenUnlocked {
+                addingCall = true
+                callCollapsed = true
+                setDigits("")
+                selectTab(0)
+                render()
+                Toast.makeText(this, "Dial the second number", Toast.LENGTH_SHORT).show()
+            }
         }
         btBtn = roundAction(R.drawable.ic_bluetooth, "Bluetooth") {
             ControllerService.start(this, ControllerService.ACTION_BT) { putExtra(ControllerService.EXTRA_ON, !RelayState.bt) }
@@ -1320,7 +1370,7 @@ class ControllerActivity : Activity() {
             visibility = View.GONE
             setOnClickListener { silenceRinging() }
         }
-        val ringLinks = LinearLayout(this).apply {
+        ringLinks = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
             addView(silenceLink)
@@ -1426,9 +1476,9 @@ class ControllerActivity : Activity() {
         callActionRows.forEach { it.visibility = if (open) View.GONE else View.VISIBLE }
     }
 
-    /** The bottom gap leaves room for the nav bar, which is hidden while ringing. */
+    /** The bottom gap leaves room for the nav bar, which is hidden while ringing or locked. */
     private fun applyCallPadding() {
-        val ringing = RelayState.callState == "ringing"
+        val ringing = RelayState.callState == "ringing" || phoneLocked()
         callView.setPadding(dp(24), topInset + dp(8), dp(24), bottomInset + dp(if (ringing) 40 else 96))
     }
 
@@ -1446,6 +1496,10 @@ class ControllerActivity : Activity() {
             }
             lastCallState = state
         }
+        val locked = phoneLocked()
+        if (locked) callCollapsed = false
+        lockCover.visibility = if (locked) View.VISIBLE else View.GONE
+        callView.elevation = if (locked) dp(9).toFloat() else 0f // above the cover; unlocked, the tab bar sits over it
         updateNav()
         applyCallPadding()
         // Show the call screen the moment Call is tapped, before the SIM phone reports back (give up after 12 s).
@@ -1466,6 +1520,7 @@ class ControllerActivity : Activity() {
             callAvatar.background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
                 pal.tile(name ?: n).let { intArrayOf(it.first, it.second) }).apply { shape = GradientDrawable.OVAL }
             ringRow.visibility = View.GONE
+            ringLinks.visibility = View.GONE
             endRow.visibility = View.VISIBLE
             callActionRows.forEach { it.visibility = View.VISIBLE }
             return
@@ -1508,6 +1563,7 @@ class ControllerActivity : Activity() {
         keypadBtn.first.visibility = muteBtn.first.visibility
         holdBtn.first.visibility = muteBtn.first.visibility
         replyLink.visibility = if (state == "ringing") View.VISIBLE else View.GONE
+        ringLinks.visibility = replyLink.visibility // its margin takes space too
         silenceLink.visibility = if (state == "ringing" && !RelayState.silenced) View.VISIBLE else View.GONE
         // While ringing the in-call buttons take no space, otherwise they push Answer / Decline off the screen.
         callActionRows.forEach { it.visibility = if (state == "ringing" || callKeypadOpen) View.GONE else View.VISIBLE }
@@ -1529,7 +1585,7 @@ class ControllerActivity : Activity() {
             callName.text = "Conference call"
             callNumber.text = "${maxOf(activeConf.parts, 2)} people"
         }
-        heldBar.visibility = if (two && held != null && state == "offhook") View.VISIBLE else View.GONE
+        heldBar.visibility = if (two && held != null && state == "offhook" && !callKeypadOpen) View.VISIBLE else View.GONE
         if (held != null) {
             val hn = held.number
             heldBar.text = "On hold · ${Contacts.name(this, hn) ?: formatNumber(clean(hn)).ifBlank { "Unknown" }} · Tap to swap"

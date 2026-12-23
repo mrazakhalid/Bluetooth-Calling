@@ -268,7 +268,8 @@ class ControllerService : Service() {
                 RelayState.hotspotAllowed = m.optBoolean("allowed")
                 RelayState.changed()
             }
-            "result" -> toast(m.optString("msg"))
+            // The call screen already shows mute, speaker and hold; a toast there would cover End call.
+            "result" -> if (!m.optBoolean("ok") || !RelayState.uiVisible || RelayState.callState != "offhook") toast(m.optString("msg"))
         }
     }
 
@@ -290,14 +291,21 @@ class ControllerService : Service() {
         nm.createNotificationChannel(NotificationChannel(CH_STATUS, "Connection status", NotificationManager.IMPORTANCE_LOW))
         nm.createNotificationChannel(NotificationChannel(CH_SMS, "Text messages", NotificationManager.IMPORTANCE_HIGH))
         nm.createNotificationChannel(NotificationChannel(CH_MISSED, "Missed calls", NotificationManager.IMPORTANCE_HIGH))
-        nm.createNotificationChannel(NotificationChannel(CH_INCOMING, "Incoming calls", NotificationManager.IMPORTANCE_HIGH).apply {
-            setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE),
-                AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
-            enableVibration(true)
-            vibrationPattern = longArrayOf(0, 800, 600, 800, 600)
-        })
-        nm.createNotificationChannel(NotificationChannel(CH_INCOMING_QUIET, "Silenced incoming calls", NotificationManager.IMPORTANCE_HIGH).apply {
+        // With Dialer open its call screen shows the call, so that channel rings without a pop-up on top.
+        for ((id, name, importance) in listOf(
+            Triple(CH_INCOMING, "Incoming calls", NotificationManager.IMPORTANCE_HIGH),
+            Triple(CH_INCOMING_OPEN, "Incoming calls while Dialer is open", NotificationManager.IMPORTANCE_DEFAULT))) {
+            nm.createNotificationChannel(NotificationChannel(id, name, importance).apply {
+                setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE),
+                    AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
+                enableVibration(true)
+                vibrationPattern = longArrayOf(0, 800, 600, 800, 600)
+            })
+        }
+        // Low importance: a call is silenced from the call screen, so it must not pop up over it.
+        nm.deleteNotificationChannel("ctrl_incoming_quiet")
+        nm.createNotificationChannel(NotificationChannel(CH_INCOMING_QUIET, "Silenced incoming calls", NotificationManager.IMPORTANCE_LOW).apply {
             setSound(null, null)
             enableVibration(false)
         })
@@ -310,8 +318,7 @@ class ControllerService : Service() {
         val open = PendingIntent.getActivity(this, 0, Intent(this, ControllerActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val text = when (RelayState.callState) {
             "offhook" -> "In call ${RelayState.callNumber ?: ""}"
-            "ringing" -> "Incoming call ${RelayState.callNumber ?: ""}"
-            else -> RelayState.status
+            else -> RelayState.status // a ringing call has its own notification
         }
         val b = Notification.Builder(this, CH_STATUS)
             .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
@@ -357,7 +364,12 @@ class ControllerService : Service() {
         // Call style: the system always shows Decline and Answer as buttons, also in the pop-up.
         val caller = Person.Builder().setName(number?.let { Contacts.name(this, it) ?: it } ?: "Unknown number").build()
         val silenced = RelayState.silenced
-        val n = Notification.Builder(this, if (silenced) CH_INCOMING_QUIET else CH_INCOMING)
+        val channelId = when {
+            silenced -> CH_INCOMING_QUIET
+            RelayState.uiVisible -> CH_INCOMING_OPEN
+            else -> CH_INCOMING
+        }
+        val n = Notification.Builder(this, channelId)
             .setSmallIcon(android.R.drawable.sym_call_incoming)
             .setContentText("Incoming call on SIM phone")
             .setStyle(Notification.CallStyle.forIncomingCall(caller, servicePending(ACTION_END, 3), servicePending(ACTION_ANSWER, 4)))
@@ -477,7 +489,8 @@ class ControllerService : Service() {
     companion object {
         private const val CH_STATUS = "ctrl_status"
         private const val CH_INCOMING = "ctrl_incoming"
-        private const val CH_INCOMING_QUIET = "ctrl_incoming_quiet"
+        private const val CH_INCOMING_OPEN = "ctrl_incoming_open"
+        private const val CH_INCOMING_QUIET = "ctrl_incoming_silenced"
         private const val NOTIF_ID = 2
         private const val INCOMING_ID = 3
         private const val CH_SMS = "ctrl_sms"
