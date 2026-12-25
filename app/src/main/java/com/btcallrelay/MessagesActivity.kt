@@ -87,6 +87,9 @@ class MessagesActivity : Activity() {
             intent.getBooleanExtra(EXTRA_NEW, false) -> MODE_NEW
             else -> MODE_LIST
         }
+        if (mode == MODE_LIST) liveList = java.lang.ref.WeakReference(this)
+        if (mode == MODE_CHAT && android.os.Build.VERSION.SDK_INT >= 33)
+            onBackInvokedDispatcher.registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT) { leave() }
         val root = when (mode) {
             MODE_CHAT -> buildChat(intent.getStringExtra("sms_body"))
             MODE_NEW -> buildNew()
@@ -111,6 +114,16 @@ class MessagesActivity : Activity() {
             requestPermissions(arrayOf(Manifest.permission.READ_CONTACTS), 1)
         ContactsRepo.load(this) { people = it; render() }
     }
+
+    /** Leaves a chat for the Messages list, also when it was opened from Recents, Contacts, the keypad or a notification. */
+    private fun leave() {
+        val listBehind = liveList?.get()?.let { !it.isFinishing && !it.isDestroyed && it.taskId == taskId } == true
+        if (mode == MODE_CHAT && !listBehind) startActivity(Intent(this, MessagesActivity::class.java))
+        finish()
+    }
+
+    @Deprecated("Only used before Android 13")
+    override fun onBackPressed() = leave()
 
     override fun onResume() {
         super.onResume()
@@ -385,7 +398,7 @@ class MessagesActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(6), dp(6), dp(10), dp(6))
         }
-        bar.addView(iconButton(R.drawable.ic_back) { finish() }, LinearLayout.LayoutParams(dp(44), dp(44)))
+        bar.addView(iconButton(R.drawable.ic_back) { leave() }, LinearLayout.LayoutParams(dp(44), dp(44)))
         val texts = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(6), 0, 0, 0) }
         texts.addView(TextView(this).apply {
             text = title
@@ -568,7 +581,7 @@ class MessagesActivity : Activity() {
             when (it.itemId) {
                 2 -> AlertDialog.Builder(this).setTitle("Delete conversation?")
                     .setMessage("Deletes these messages from this phone. Texts stay on the SIM phone.")
-                    .setPositiveButton("Delete") { _, _ -> MessageStore.deleteThread(this, threadKey(thread!!)); finish() }
+                    .setPositiveButton("Delete") { _, _ -> MessageStore.deleteThread(this, threadKey(thread!!)); leave() }
                     .setNegativeButton("Cancel", null).show()
             }
             true
@@ -732,5 +745,8 @@ class MessagesActivity : Activity() {
 
         /** Conversation on screen right now, so its new texts don't also pop a notification. */
         @Volatile var openThread: String? = null
+
+        /** The Messages list, if it is open, so leaving a chat returns to it instead of opening a second one. */
+        private var liveList: java.lang.ref.WeakReference<MessagesActivity>? = null
     }
 }
