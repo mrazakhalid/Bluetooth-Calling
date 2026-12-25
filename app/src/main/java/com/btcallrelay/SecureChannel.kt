@@ -155,7 +155,8 @@ object Handshake {
         val hn = Crypto.unb64(hello.getString("nonce"))
         if (hn.size != 16) throw HandshakeError("not_a_host")
 
-        var key = prefs.sharedKey
+        // The old key stays saved until a new pairing has succeeded, so a failed attempt never unpairs the phones.
+        var key = if (allowPairing) null else prefs.sharedKey
         if (key == null) {
             if (!allowPairing) throw HandshakeError("not_paired_local")
             val kp = Crypto.newEcKeyPair()

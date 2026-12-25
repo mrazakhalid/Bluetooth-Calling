@@ -204,6 +204,7 @@ class ControllerActivity : Activity() {
     override fun onResume() {
         super.onResume()
         RelayState.uiVisible = true
+        ControllerService.wakeUp(this)
         RelayState.addListener(listener)
         main.post(tick)
         render()

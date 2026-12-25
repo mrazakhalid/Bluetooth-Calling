@@ -116,6 +116,7 @@ class HostActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        if (prefs.idleStopped && !RelayState.serviceRunning) startRelay() // it had stopped itself after 2 hours alone
         RelayState.addListener(listener)
         render()
     }

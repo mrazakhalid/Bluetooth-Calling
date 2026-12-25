@@ -24,6 +24,11 @@ class Prefs(ctx: Context) {
         get() = sp.getString("key", null)?.let { runCatching { KeyStoreBox.open(Crypto.unb64(it)) }.getOrNull() }
         set(v) = sp.edit().putString("key", v?.let { Crypto.b64(KeyStoreBox.seal(it)) }).apply()
 
+    /** Dialer stopped itself after two hours without the other phone; opening it starts it again. */
+    var idleStopped: Boolean
+        get() = sp.getBoolean("idle_stopped", false)
+        set(v) = sp.edit().putBoolean("idle_stopped", v).apply()
+
     val isPaired: Boolean get() = sp.contains("key") && sp.getString("key", null) != null
 
     var simChoice: Int

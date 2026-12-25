@@ -38,12 +38,14 @@ class ControllerService : Service() {
     private val sender = Executors.newSingleThreadExecutor()
     private val timer = Executors.newSingleThreadScheduledExecutor()
     private val main = Handler(Looper.getMainLooper())
+    private lateinit var idle: IdleStop
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
         super.onCreate()
         prefs = Prefs(this)
+        idle = IdleStop(this)
         createChannels()
     }
 
@@ -54,6 +56,15 @@ class ControllerService : Service() {
         }
         when (intent?.action) {
             ACTION_STOP -> { stopSelf(); return START_NOT_STICKY }
+            IdleStop.ACTION -> {
+                if (!running) { stopSelf(); return START_NOT_STICKY }
+                if (channel == null && idle.due(busy = RelayState.uiVisible || RelayState.pairingMode)) {
+                    prefs.idleStopped = true
+                    stopSelf()
+                    return START_NOT_STICKY
+                }
+                return START_STICKY
+            }
             ACTION_DIAL -> intent.getStringExtra(EXTRA_NUMBER)?.let { n ->
                 send(JSONObject().put("t", "dial").put("number", n).put("sim", intent.getIntExtra(EXTRA_SIM, -1))
                     .put("add", intent.getBooleanExtra(EXTRA_ADD, false)))
@@ -68,6 +79,7 @@ class ControllerService : Service() {
                 showIncoming(RelayState.callNumber)
                 RelayState.changed()
             }
+            ACTION_PAIR -> { channel?.close(); synchronized(wake) { wake.notifyAll() } }
             ACTION_RECONNECT -> synchronized(wake) { wake.notifyAll() }
             ACTION_REFRESH_CALLS -> if (channel != null) send(JSONObject().put("t", "calls_req"))
             ACTION_HOTSPOT -> send(JSONObject().put("t", "hotspot").put("on", intent.getBooleanExtra(EXTRA_ON, true)))
@@ -94,6 +106,7 @@ class ControllerService : Service() {
         startForeground(NOTIF_ID, buildStatusNotification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
         if (!running) {
             running = true
+            prefs.idleStopped = false
             RelayState.serviceRunning = true
             thread(name = "bt-connect") { connectLoop() }
             timer.scheduleWithFixedDelay({
@@ -102,11 +115,13 @@ class ControllerService : Service() {
                 else send(JSONObject().put("t", "ping"))
             }, Protocol.PING_MS, Protocol.PING_MS, TimeUnit.MILLISECONDS)
         }
+        if (channel == null) idle.disconnected() // the user just used Dialer: count from now
         return START_STICKY
     }
 
     override fun onDestroy() {
         running = false
+        idle.connected() // drops the alarm
         channel?.close()
         synchronized(wake) { wake.notifyAll() }
         timer.shutdownNow()
@@ -148,6 +163,7 @@ class ControllerService : Service() {
                             confirmPairing = { code -> RelayState.askConfirm(code, name) })
                         if (pairing) RelayState.disablePairing()
                         channel = ch
+                        idle.connected()
                         backoff = 3000L
                         RelayState.connected = true
                         RelayState.peerName = name
@@ -178,6 +194,7 @@ class ControllerService : Service() {
                         if (channel === ch) channel = null
                         if (RelayState.connected) {
                             RelayState.connected = false
+                            if (running) idle.disconnected()
                             RelayState.setCall("idle", null)
                             RelayState.sims = emptyList()
                             RelayState.hotspotOn = null
@@ -519,6 +536,7 @@ class ControllerService : Service() {
         const val ACTION_ANSWER = "answer"
         const val ACTION_SILENCE = "silence"
         const val ACTION_RECONNECT = "reconnect"
+        const val ACTION_PAIR = "pair"
         const val ACTION_HOTSPOT = "hotspot"
         const val EXTRA_ON = "on"
         const val EXTRA_NUMBER = "number"
@@ -527,6 +545,12 @@ class ControllerService : Service() {
         fun start(ctx: Context, action: String? = null, configure: Intent.() -> Unit = {}) {
             ContextCompat.startForegroundService(ctx,
                 Intent(ctx, ControllerService::class.java).setAction(action).apply(configure))
+        }
+
+        /** Starts again after the automatic stop, when the user opens Dialer. */
+        fun wakeUp(ctx: Context) {
+            if (!RelayState.serviceRunning && Prefs(ctx).idleStopped &&
+                ctx.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED) start(ctx)
         }
 
         fun stop(ctx: Context) = ctx.startService(Intent(ctx, ControllerService::class.java).setAction(ACTION_STOP))

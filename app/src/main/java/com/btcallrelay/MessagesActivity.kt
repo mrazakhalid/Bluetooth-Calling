@@ -128,6 +128,7 @@ class MessagesActivity : Activity() {
     override fun onResume() {
         super.onResume()
         openThread = thread?.let { threadKey(it) }
+        ControllerService.wakeUp(this)
         RelayState.addListener(listener)
         renderedSignature = ""
         render()

@@ -19,8 +19,8 @@ android {
         applicationId = "com.btcallrelay"
         minSdk = 31
         targetSdk = 36
-        versionCode = 29
-        versionName = "10.13"
+        versionCode = 30
+        versionName = "10.14"
     }
 
     signingConfigs {

@@ -43,6 +43,7 @@ class HostService : Service() {
     @Volatile private var server: BluetoothServerSocket? = null
     @Volatile private var channel: SecureChannel? = null
     private var ble: BleHost? = null
+    private lateinit var idle: IdleStop
     private val sender = Executors.newSingleThreadExecutor()
     private val watchdog = Executors.newSingleThreadScheduledExecutor()
     private var simHandles: List<PhoneAccountHandle> = emptyList()
@@ -135,6 +136,7 @@ class HostService : Service() {
     override fun onCreate() {
         super.onCreate()
         prefs = Prefs(this)
+        idle = IdleStop(this)
         createChannel()
     }
 
@@ -142,6 +144,18 @@ class HostService : Service() {
         if (intent?.action == ACTION_STOP) {
             stopSelf()
             return START_NOT_STICKY
+        }
+        if (intent?.action == IdleStop.ACTION) {
+            if (!running) { stopSelf(); return START_NOT_STICKY }
+            // Auto-reply works without the controller, so it keeps the relay on.
+            val busy = RelayState.callState != "idle" || RelayState.pairingMode || AutoReply.config(this).optBoolean("on")
+            if (channel == null && idle.due(busy)) {
+                RelayState.log("No controller for 2 hours")
+                prefs.idleStopped = true
+                stopSelf()
+                return START_NOT_STICKY
+            }
+            return START_STICKY
         }
         if (intent?.action == ACTION_TEST_HOTSPOT) {
             if (running) setHotspot(RelayState.hotspotOn != true, "this phone (test)")
@@ -154,6 +168,7 @@ class HostService : Service() {
         startForeground(NOTIF_ID, buildNotification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
         if (!running) {
             running = true
+            prefs.idleStopped = false
             RelayState.serviceRunning = true
             RelayState.status = "Waiting for controller"
             RelayState.changed()
@@ -180,11 +195,13 @@ class HostService : Service() {
             RelayState.log("Relay started")
             if (RelayState.callState == "idle") clearStuckMicMute("relay start")
         }
+        if (channel == null) idle.disconnected()
         return START_STICKY
     }
 
     override fun onDestroy() {
         running = false
+        idle.connected() // drops the alarm
         instance = null
         runCatching { unregisterReceiver(phoneReceiver) }
         runCatching { unregisterReceiver(smsSentReceiver) }
@@ -255,6 +272,7 @@ class HostService : Service() {
             handshakeTimeout.cancel(false)
             channel?.close()
             channel = ch
+            idle.connected()
             RelayState.connected = true
             RelayState.peerName = prefs.peerName ?: name
             RelayState.status = "Controller connected"
@@ -280,6 +298,7 @@ class HostService : Service() {
             ch.close()
             if (channel === ch) {
                 channel = null
+                if (running) idle.disconnected()
                 RelayState.connected = false
                 RelayState.status = if (running) "Waiting for controller" else "Stopped"
                 RelayState.changed()

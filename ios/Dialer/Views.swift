@@ -143,20 +143,8 @@ struct SettingsView: View {
                             LabeledContent("Battery", value: "\(b)%" + (m.charging ? " · charging" : ""))
                         }
                         ForEach(m.signal) { s in
-                            LabeledContent(simName(s), value: bars(s.bars))
+                            LabeledContent(simName(s)) { SignalBars(bars: s.bars) }
                         }
-                        LabeledContent("Call control", value: m.companion ? "On" : "Off")
-                    }
-                }
-
-                if m.simLabels.count > 1 {
-                    Section("Call and text with") {
-                        Picker("SIM", selection: $m.selectedSim) {
-                            Text("SIM phone's default").tag(-1)
-                            ForEach(m.simLabels.indices, id: \.self) { i in Text(m.simName(i)).tag(i) }
-                        }
-                        .pickerStyle(.inline)
-                        .labelsHidden()
                     }
                 }
 
@@ -169,10 +157,6 @@ struct SettingsView: View {
                         }
                         Button("Forget SIM phone", role: .destructive) { m.forget() }
                     }
-                    if m.paired {
-                        NavigationLink("Auto-reply") { AutoReplyView() }
-                    }
-                    NavigationLink("Log") { LogView() }
                 } footer: {
                     Text(m.paired
                          ? "Keep Dialer running on the SIM phone and Bluetooth on here. You talk through earbuds connected to the SIM phone. For keypad tones, mute and hold, turn on \"Enable call control\" on the SIM phone."
@@ -180,6 +164,7 @@ struct SettingsView: View {
                 }
 
                 Section {
+                    NavigationLink("Additional settings") { AdditionalSettingsView() }
                 } footer: {
                     Text(AppModel.version).frame(maxWidth: .infinity)
                 }
@@ -193,10 +178,53 @@ struct SettingsView: View {
     private func simName(_ s: SimSignal) -> String {
         "SIM \(s.slot + 1)" + (s.carrier.isEmpty ? "" : " · \(s.carrier)")
     }
+}
 
-    private func bars(_ n: Int) -> String {
-        let n = max(0, min(4, n))
-        return String(repeating: "▮", count: n) + String(repeating: "▯", count: 4 - n)
+/// Four slim rounded bars, like the ones in the status bar.
+struct SignalBars: View {
+    let bars: Int
+
+    var body: some View {
+        HStack(alignment: .bottom, spacing: 2.5) {
+            ForEach(0..<4, id: \.self) { i in
+                Capsule()
+                    .fill(i < bars ? Color.primary : Color.secondary.opacity(0.3))
+                    .frame(width: 3, height: CGFloat(5 + 3 * i))
+            }
+        }
+        .accessibilityElement()
+        .accessibilityLabel("Signal \(bars) of 4")
+    }
+}
+
+struct AdditionalSettingsView: View {
+    @EnvironmentObject var m: AppModel
+
+    var body: some View {
+        List {
+            if m.simLabels.count > 1 {
+                Section("Call with") {
+                    Picker("SIM", selection: $m.selectedSim) {
+                        Text("SIM phone's default").tag(-1)
+                        ForEach(m.simLabels.indices, id: \.self) { i in Text(m.simName(i)).tag(i) }
+                    }
+                    .pickerStyle(.inline)
+                    .labelsHidden()
+                }
+            }
+
+            Section {
+                if m.paired {
+                    NavigationLink("Auto-reply") { AutoReplyView() }
+                }
+                if m.connected {
+                    LabeledContent("Call control", value: m.companion ? "On" : "Off")
+                }
+                NavigationLink("Log") { LogView() }
+            }
+        }
+        .navigationTitle("Additional settings")
+        .navigationBarTitleDisplayMode(.inline)
     }
 }
 
